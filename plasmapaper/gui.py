@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
     QDoubleSpinBox, QSpinBox, QCheckBox, QFileDialog,
     QMenu, QScrollArea, QSlider, QStyledItemDelegate, QStyle,
     QAbstractSpinBox, QSizePolicy, QGraphicsOpacityEffect)
-from .appearance import DARK, LIGHT, palette, stylesheet, icon, Button
+from .appearance import DARK, LIGHT, palette, stylesheet, icon, Button, ElidedLabel
 from . import plasma, modals
 from .chrome import TitleBar, create_grips, place_grips
 from .core import MODES, default_spec, compose, monitor_match, preview_source
@@ -408,9 +408,8 @@ class Window(QMainWindow):
         controls.addWidget(self.details)
         controls.addSpacing(8)
         controls.addWidget(self.label("Image","panelTitle"))
-        self.filename = QLabel("Choose an image")
+        self.filename = ElidedLabel("Choose an image")
         self.filename.setObjectName("fileName")
-        self.filename.setWordWrap(True)
         self.filename.setTextFormat(Qt.TextFormat.PlainText)
         controls.addWidget(self.filename)
         self.choose_button = self.button("Change image…",self.choose_image)

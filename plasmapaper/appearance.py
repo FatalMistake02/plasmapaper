@@ -1,8 +1,20 @@
 from pathlib import Path
 from PyQt6.QtCore import Qt, QRectF, QSize, QByteArray
-from PyQt6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QPushButton, QLabel, QSizePolicy
 from PyQt6.QtGui import QColor, QPalette, QPainter, QPixmap, QIcon
 from functools import lru_cache
+
+class ElidedLabel(QLabel):
+    def __init__(self,text='',parent=None):
+        super().__init__(text,parent)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+
+    def paintEvent(self,event):
+        painter=QPainter(self)
+        painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
+        text=self.fontMetrics().elidedText(self.text(),Qt.TextElideMode.ElideMiddle,self.contentsRect().width())
+        painter.drawText(self.contentsRect(),Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,text)
+
 
 class Button(QPushButton):
     def __init__(self,text='',parent=None):

@@ -53,6 +53,36 @@ class OnceTests(unittest.TestCase):
                     desktop.assert_not_called()
                 self.assertFalse((root/'session/profiles.json').exists())
 
+    def test_long_filename_keeps_inspector_controls_inside_viewport(self):
+        from PyQt6.QtWidgets import QScrollArea, QWidget
+        from PyQt6.QtCore import QPoint
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            image=root/('a'*64+'.png')
+            Image.new('RGB',(80,60),'blue').save(image)
+            monitor={'connector':'HDMI-A-2','model':'LF27T35','fingerprint':'','pixels':[1080,1920],'geometry':[0,0,1080,1920]}
+            entries=[{'monitor':monitor,'spec':default_spec(image)}]
+            with patch('plasmapaper.gui.plasma.monitors',return_value=[monitor]),patch('plasmapaper.gui.plasma.snapshot',return_value={'activity':'test','entries':[]}),patch('plasmapaper.gui.plasma.current_profile',return_value=entries),patch.dict(os.environ,{'PLASMAPAPER_PREVIEW_CACHE':str(root/'preview')}):
+                for once in (True,False):
+                    with self.subTest(once=once):
+                        window=Window(Store(root/str(once)),once=once)
+                        window.show()
+                        try:
+                            for width,height in ((1000,660),(1180,760),(1920,1080)):
+                                window.resize(width,height)
+                                QTest.qWait(100)
+                                scroll=window.findChild(QScrollArea)
+                                self.assertEqual(window.inspector_content.width(),scroll.viewport().width())
+                                self.assertEqual(window.filename.text(),image.name)
+                                for control in window.inspector_content.findChildren(QWidget):
+                                    if not control.isVisible():continue
+                                    left=control.mapTo(window.inspector_content,QPoint(0,0)).x()
+                                    self.assertGreaterEqual(left,0,control.objectName())
+                                    self.assertLessEqual(left+control.width(),scroll.viewport().width(),control.objectName())
+                        finally:
+                            window.close()
+                            QTest.qWait(100)
+
     def test_only_final_image_survives_session_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
