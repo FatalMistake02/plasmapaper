@@ -7,7 +7,7 @@ from PyQt6.QtQml import QQmlEngine,QQmlComponent
 from PyQt6.QtTest import QTest
 from PyQt6.QtQuick import QQuickView
 from PyQt6.QtGui import QImage,QColor
-from plasmapaper.playback_patch import LOADER,patch,FIRST_FRAME_HANDLER
+from plasmapaper.playback_patch import LOADER,patch,FIRST_FRAME_HANDLER,reuse_scene_player
 
 
 class PlaybackPatchTests(unittest.TestCase):
@@ -147,3 +147,38 @@ Item {
             QTest.qWait(60)
             self.assertEqual(view.grabWindow().pixelColor(16,16).name(),'#000000')
             view.close();view.deleteLater();QTest.qWait(1)
+
+    def test_scene_switch_reuses_player_and_web_switch_rebuilds(self):
+        branch='''        if(type_changed || path_changed || is_infobackend || !source || web_wid_changed) {
+            loadBackend();
+        }
+        backendWorkshopId = wid;'''
+        branch=reuse_scene_player(branch)
+        with tempfile.TemporaryDirectory() as directory:
+            main=Path(directory)/'main.qml'
+            main.write_text('''import QtQuick
+Item {
+ id: background
+ property bool plasmapaperFirstFrame: true
+ property int loads: 0
+ property string result: ""
+ property string backendWorkshopId
+ function loadBackend() { loads++; }
+ Item { id: backendLoader; property var item: ({source: "old"}) }
+ function choose(type) {
+  const type_changed=false, path_changed=true, is_infobackend=false;
+  const source="ready", web_wid_changed=false, path="new", wid="new-id";
+'''+branch+'''
+  result=backendLoader.item.source;
+ }
+}''')
+            engine=QQmlEngine();component=QQmlComponent(engine,QUrl.fromLocalFile(str(main)))
+            obj=component.create()
+            self.assertIsNotNone(obj,[e.toString() for e in component.errors()])
+            QMetaObject.invokeMethod(obj,'choose',Q_ARG('QVariant','scene'))
+            self.assertEqual(obj.property('loads'),0)
+            self.assertEqual(obj.property('result'),'new')
+            self.assertFalse(obj.property('plasmapaperFirstFrame'))
+            QMetaObject.invokeMethod(obj,'choose',Q_ARG('QVariant','web'))
+            self.assertEqual(obj.property('loads'),1)
+            obj.deleteLater();QTest.qWait(1)

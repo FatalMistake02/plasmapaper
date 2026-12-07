@@ -5,7 +5,7 @@ FIRST_FRAME_HANDLER = """    onSig_backendFirstFrame: {
         background.autoPause();
     }
 """
-FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevision: 3
+FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevision: 4
     Connections {
         target: background
         function onSig_backendFirstFrame(backname) {
@@ -17,11 +17,12 @@ FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevisio
 
 
 def repair_first_frame(text):
-    if 'readonly property int plasmapaperPlaybackRevision: 3' in text:
+    if 'readonly property int plasmapaperPlaybackRevision: 4' in text:
         return text
     text=text.replace(FIRST_FRAME_HANDLER, '')
-    if 'readonly property int plasmapaperPlaybackRevision: 2' in text:
-        text=text.replace('plasmapaperPlaybackRevision: 2', 'plasmapaperPlaybackRevision: 3')
+    if any('readonly property int plasmapaperPlaybackRevision: '+str(v) in text for v in (2,3)):
+        for version in (2,3):
+            text=text.replace('plasmapaperPlaybackRevision: '+str(version), 'plasmapaperPlaybackRevision: 4')
     else:
         text=text.replace('    property bool plasmapaperFirstFrame: false',
                           FIRST_FRAME_CONNECTION + '    property bool plasmapaperFirstFrame: false', 1)
@@ -29,6 +30,13 @@ def repair_first_frame(text):
                       '        visible: !background.plasmapaperFirstFrame && background.nowBackend !== "InfoShow"\n', 1)
     return text.replace('    Image {\n        anchors.fill: parent\n        source: wallpaper.configuration.PlasmaPaperPreview',
                         '    Image {\n        z: 1\n        anchors.fill: parent\n        source: wallpaper.configuration.PlasmaPaperPreview', 1)
+
+
+def reuse_scene_player(text):
+    text=text.replace('if(type_changed || path_changed || is_infobackend || !source || web_wid_changed)',
+                      'if(type_changed || (path_changed && type !== "scene") || !backendLoader.item || is_infobackend || !source || web_wid_changed)')
+    return text.replace('            loadBackend();\n        }\n        backendWorkshopId = wid;',
+                        '            loadBackend();\n        } else if(path_changed) {\n            background.plasmapaperFirstFrame = false;\n            backendLoader.item.source = path;\n        }\n        backendWorkshopId = wid;', 1)
 
 
 LOADER='''        property int plasmapaperGeneration: 0
@@ -83,7 +91,7 @@ def patch(root):
     root=Path(root);main=root/'contents/ui/main.qml';schema=root/'contents/config/main.xml'
     text=main.read_text()
     if 'property int plasmapaperGeneration:' in text:
-        repaired=repair_first_frame(text)
+        repaired=reuse_scene_player(repair_first_frame(text))
         if repaired==text:return False
         main.write_text(repaired)
         return True
@@ -110,7 +118,7 @@ def patch(root):
         cache: true
     }
     signal sig_backendFirstFrame(string backname)''')
-    text=repair_first_frame(text)
+    text=reuse_scene_player(repair_first_frame(text))
     config=schema.read_text()
     if 'name="PlasmaPaperPreview"' not in config:
         config=config.replace('  </group>','    <entry name="PlasmaPaperPreview" type="String"><default></default></entry>\n  </group>',1)
