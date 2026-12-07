@@ -1,6 +1,6 @@
 # PlasmaPaper
 
-A wallpaper app for KDE Plasma 6.
+A wallpaper app for KDE Plasma 6, with profiles and optional Wallpaper Engine support.
 
 Requires Python 3, PyQt6, Pillow, and Qt D-Bus tools.
 

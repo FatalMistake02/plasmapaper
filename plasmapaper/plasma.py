@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtCore import QLibraryInfo
+from . import engine
 from .core import default_spec, monitor_match, render, atomic_write
 
 
@@ -58,8 +59,10 @@ def snapshot(live):
     return evaluate('''
 var connectors = %s;
 if (typeof screenForConnector !== "function") throw new Error("This Plasma version lacks screenForConnector");
+function readFields(d,keys) { var result={}; for(var k of keys) result[k]=d.readConfig(k, ["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : ""); return result; }
 var ds = desktopsForActivity(currentActivity());
 var out = {activity:currentActivity(), entries:[]};
+var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged"];
 for (var c of connectors) {
     var screen = screenForConnector(c);
     if (screen < 0) continue;
@@ -67,7 +70,8 @@ for (var c of connectors) {
         d.currentConfigGroup = ["Wallpaper", d.wallpaperPlugin, "General"];
         out.entries.push({connector:c, id:d.id, screen:screen, plugin:d.wallpaperPlugin,
           image:d.readConfig("Image", ""), fill:d.readConfig("FillMode", 2),
-          color:d.readConfig("Color", "#000000"), blur:d.readConfig("Blur", false)});
+          color:d.readConfig("Color", "#000000"), blur:d.readConfig("Blur", false),
+          config:d.wallpaperPlugin === 'com.github.captsilver.wallpaperEngineKde' ? readFields(d,fields) : null});
     }
 }
 print(JSON.stringify(out));
@@ -101,14 +105,17 @@ def current_profile(live):
                 spec["label"] = path.name
             spec["mode"] = {0:"stretch", 1:"fit", 2:"fill", 6:"center"}.get(native["fill"], "fill")
             spec["color"] = native["color"]
+        elif native and native["plugin"] == engine.PLUGIN:
+            spec=engine.from_native(native.get("config",{}))
         entries.append({"monitor": monitor, "spec": spec})
     return entries
 
 
 def write_native(activity, entries):
-    payload = json.dumps({"activity": activity, "entries": entries})
+    payload = json.dumps({"activity": activity, "entries": entries, "fields":list(engine.FIELDS)})
     return evaluate('''
 var plan = %s;
+function readFields(d,keys) { var result={}; for(var k of keys) result[k]=d.readConfig(k, ["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : ""); return result; }
 if (currentActivity() !== plan.activity) throw new Error("Activity changed; apply again");
 var ds = desktopsForActivity(plan.activity), targets = [], ids = {};
 for (var e of plan.entries) {
@@ -124,23 +131,32 @@ for (var e of plan.entries) {
 var previous = [];
 for (var t of targets) {
     var d = t.d; d.currentConfigGroup = ["Wallpaper",d.wallpaperPlugin,"General"];
-    previous.push({d:d, plugin:d.wallpaperPlugin, image:d.readConfig("Image",""), fill:d.readConfig("FillMode",2), color:d.readConfig("Color","#000000"), blur:d.readConfig("Blur",false)});
+    previous.push({d:d, plugin:d.wallpaperPlugin, image:d.readConfig("Image",""), fill:d.readConfig("FillMode",2), color:d.readConfig("Color","#000000"), blur:d.readConfig("Blur",false), config:d.wallpaperPlugin === "com.github.captsilver.wallpaperEngineKde" ? readFields(d,plan.fields) : {}});
 }
 try {
     for (var t of targets) {
         var d=t.d, e=t.e;
         d.wallpaperPlugin=e.plugin;
         d.currentConfigGroup=["Wallpaper",e.plugin,"General"];
-        d.writeConfig("Image",e.image); d.writeConfig("FillMode",e.fill);
-        d.writeConfig("Color",e.color); d.writeConfig("Blur",e.blur);
+        if (e.config) {
+            for (var key of Object.keys(e.config)) d.writeConfig(key,e.config[key]);
+            d.writeConfig("PerOptChanged",Date.now() %% 2147483647);
+        } else {
+            d.writeConfig("Image",e.image); d.writeConfig("FillMode",e.fill);
+            d.writeConfig("Color",e.color); d.writeConfig("Blur",e.blur);
+        }
         d.reloadConfig();
-        if (d.readConfig("Image","") !== e.image || d.readConfig("FillMode",-1) !== e.fill) throw new Error("Wallpaper settings did not verify");
+        if (e.config) {
+            for (var key of Object.keys(e.config)) if (d.readConfig(key,typeof e.config[key] === "boolean" ? !e.config[key] : typeof e.config[key] === "number" ? -9876.25 : "__MISSING__") !== e.config[key]) throw new Error("Wallpaper setting did not verify: "+key+" ("+JSON.stringify(d.readConfig(key,typeof e.config[key] === "boolean" ? !e.config[key] : typeof e.config[key] === "number" ? -9876.25 : "__MISSING__"))+")");
+        } else if (d.readConfig("Image","") !== e.image || d.readConfig("FillMode",-1) !== e.fill) throw new Error("Wallpaper settings did not verify");
     }
 } catch(error) {
     for (var p of previous) {
         p.d.wallpaperPlugin=p.plugin; p.d.currentConfigGroup=["Wallpaper",p.plugin,"General"];
         p.d.writeConfig("Image",p.image);p.d.writeConfig("FillMode",p.fill);
-        p.d.writeConfig("Color",p.color);p.d.writeConfig("Blur",p.blur);p.d.reloadConfig();
+        p.d.writeConfig("Color",p.color);p.d.writeConfig("Blur",p.blur);
+        for (var key of Object.keys(p.config)) if (p.config[key] !== null) p.d.writeConfig(key,p.config[key]);
+        p.d.reloadConfig();
     }
     throw error;
 }
@@ -155,8 +171,14 @@ def apply_wallpapers(store, profile, live):
     snap = snapshot(live)
     if profile.get("activity") and profile["activity"] != snap["activity"]:
         raise RuntimeError("This profile belongs to another KDE Activity. Switch to that Activity first.")
-    entries = [{"connector": m["connector"], "plugin":"org.kde.image", "image":render(store, e["spec"], m),
-                "fill":0, "color":e["spec"]["color"], "blur":False, "geometry":m.get("geometry")} for e, m in matches]
+    entries=[]
+    for e,m in matches:
+        if e['spec'].get('engine'):
+            if not engine.installed():raise RuntimeError('Wallpaper Engine playback support is not installed.')
+            entries.append(engine.native_entry(e['spec'],m))
+        else:
+            entries.append({"connector":m["connector"],"plugin":"org.kde.image","image":render(store,e['spec'],m),
+                            "fill":0,"color":e['spec']['color'],"blur":False,"geometry":m.get('geometry')})
     for _, m in matches:
         known=m.get("fingerprint", "")
         if known and not known.startswith("serial:"):
@@ -173,7 +195,19 @@ def apply_wallpapers(store, profile, live):
     backup = store.root / "original-desktop.json"
     if not backup.exists():
         atomic_write(backup, json.dumps({"snapshot":snap, "monitors":live}, indent=2).encode())
-    applied = write_native(snap["activity"], entries)
+    options_backup={}
+    try:
+        for entry in entries:
+            if 'options' not in entry:continue
+            path=engine.config_root()/(entry['config']['WallpaperWorkShopId']+'.json')
+            options_backup[path]=path.read_bytes() if path.exists() else None
+            atomic_write(path,json.dumps(entry['options'],ensure_ascii=False).encode())
+        applied = write_native(snap["activity"], entries)
+    except Exception:
+        for path,contents in options_backup.items():
+            if contents is None:path.unlink(missing_ok=True)
+            else:atomic_write(path,contents)
+        raise
     return applied, missing
 
 

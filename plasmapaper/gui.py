@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
     QMenu, QScrollArea, QSlider, QStyledItemDelegate, QStyle,
     QAbstractSpinBox, QSizePolicy, QGraphicsOpacityEffect)
 from .appearance import DARK, LIGHT, palette, stylesheet, icon, Button, ElidedLabel
-from . import plasma, modals
+from . import plasma, modals, engine, engine_gui
 from .chrome import TitleBar, create_grips, place_grips
 from .core import MODES, default_spec, compose, monitor_match, preview_source
 from .motion import StatusButton, RevealSlot, AnimatedMenu, AnimatedIconButton, motion_enabled, fade_in
@@ -280,6 +280,26 @@ class Window(QMainWindow):
         app.screenRemoved.connect(lambda _: self.topology_changed())
         self.observed_screens = set()
         self.watch_screens()
+        self.tray=None
+        self.quitting=False
+        if not self.once:
+            from PyQt6.QtWidgets import QSystemTrayIcon
+            if QSystemTrayIcon.isSystemTrayAvailable():
+                self.tray=QSystemTrayIcon(self.windowIcon(),self)
+                menu=QMenu(self)
+                menu.addAction('Open PlasmaPaper',self.show_from_tray)
+                menu.addSeparator()
+                menu.addAction('Quit',self.quit_app)
+                self.tray.setContextMenu(menu)
+                self.tray.activated.connect(lambda reason:self.show_from_tray() if reason==QSystemTrayIcon.ActivationReason.Trigger else None)
+                self.tray.show()
+
+    def show_from_tray(self):
+        self.showNormal();self.raise_();self.activateWindow()
+
+    def quit_app(self):
+        self.quitting=True
+        if not self.close():self.quitting=False
 
     def build(self):
         self.tokens = DARK if self.dark_appearance else LIGHT
@@ -407,12 +427,12 @@ class Window(QMainWindow):
         self.details = self.label("", "caption")
         controls.addWidget(self.details)
         controls.addSpacing(8)
-        controls.addWidget(self.label("Image","panelTitle"))
+        controls.addWidget(self.label("Wallpaper","panelTitle"))
         self.filename = ElidedLabel("Choose an image")
         self.filename.setObjectName("fileName")
         self.filename.setTextFormat(Qt.TextFormat.PlainText)
         controls.addWidget(self.filename)
-        self.choose_button = self.button("Change image…",self.choose_image)
+        self.choose_button = self.button("Change wallpaper…",self.choose_wallpaper)
         self.choose_button.setIcon(icon("image"))
         controls.addWidget(self.choose_button)
         controls.addSpacing(8)
@@ -427,7 +447,9 @@ class Window(QMainWindow):
         self.mode.setAccessibleName('Wallpaper scaling')
         mode_row.addWidget(self.mode,1)
         controls.addLayout(mode_row)
-        zoom_row = QHBoxLayout()
+        self.zoom_row=QWidget()
+        zoom_row = QHBoxLayout(self.zoom_row)
+        zoom_row.setContentsMargins(0,0,0,0)
         zoom_row.addWidget(self.label("Zoom", "muted"))
         zoom_row.addStretch()
         self.zoom = QDoubleSpinBox()
@@ -441,14 +463,16 @@ class Window(QMainWindow):
         self.zoom.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.zoom.valueChanged.connect(self.zoom_changed)
         zoom_row.addWidget(self.zoom)
-        controls.addLayout(zoom_row)
+        controls.addWidget(self.zoom_row)
         self.zoom_slider = ZoomSlider(self)
         self.zoom_slider.setRange(10,500)
         self.zoom_slider.setValue(100)
         self.zoom_slider.setAccessibleName("Wallpaper zoom")
         self.zoom_slider.valueChanged.connect(self.zoom.setValue)
         controls.addWidget(self.zoom_slider)
-        offsets = QHBoxLayout()
+        self.offsets_row=QWidget()
+        offsets = QHBoxLayout(self.offsets_row)
+        offsets.setContentsMargins(0,0,0,0)
         offsets.setSpacing(10)
         self.offset_x,self.offset_y = QSpinBox(),QSpinBox()
         for spin,label in ((self.offset_x,"X offset"),(self.offset_y,"Y offset")):
@@ -465,7 +489,7 @@ class Window(QMainWindow):
             spin.valueChanged.connect(self.changed)
             field.addWidget(spin)
             offsets.addLayout(field)
-        controls.addLayout(offsets)
+        controls.addWidget(self.offsets_row)
         color_row = QHBoxLayout()
         color_row.addWidget(self.label("Background", "muted"))
         color_row.addStretch()
@@ -475,8 +499,11 @@ class Window(QMainWindow):
         color_row.addWidget(self.color_button)
         controls.addLayout(color_row)
         reset = self.button("Reset framing",self.reset_position)
+        self.reset_button=reset
         reset.setProperty("variant","ghost")
         controls.addWidget(reset)
+        self.engine_controls=engine_gui.Controls(self)
+        controls.addWidget(self.engine_controls)
         controls.addStretch()
         scroll.setWidget(inspector_content)
         inspector_layout.addWidget(scroll,1)
@@ -800,6 +827,11 @@ class Window(QMainWindow):
         self.color = spec["color"]
         self.filename.setText((spec.get("label") or Path(spec["image"]).name) if spec["image"] else "Choose an image for this display")
         self.color_button.setText(self.color.upper())
+        animated=bool(spec.get('engine'))
+        for control in (self.zoom_row,self.zoom_slider,self.offsets_row,self.reset_button):control.setVisible(not animated)
+        for i in range(self.mode.count()):
+            self.mode.model().item(i).setEnabled(not animated or self.mode.itemData(i) in ('fill','fit','stretch'))
+        self.engine_controls.set_spec(spec)
         w,h = m["pixels"]
         self.inspector_title.setText(f"Display {index+1}")
         self.display_identity.setText(f"{m['model']} · {m['connector']}")
@@ -923,6 +955,20 @@ class Window(QMainWindow):
         self.preview_worker.finished.connect(finished)
         self.preview_worker.start()
 
+    def choose_wallpaper(self):
+        if self.once:return self.choose_image()
+        menu=AnimatedMenu(self)
+        menu.addAction('Image…',self.choose_image)
+        menu.addAction('Wallpaper Engine…',self.choose_engine)
+        menu.exec(self.choose_button.mapToGlobal(self.choose_button.rect().bottomLeft()))
+
+    def choose_engine(self):
+        chosen=engine_gui.choose(self)
+        if chosen:
+            self.specs[self.display_map.index]=chosen
+            self.select_monitor(self.display_map.index)
+            self.changed()
+
     def choose_image(self):
         if not self.live:
             return
@@ -937,10 +983,12 @@ class Window(QMainWindow):
                     if getattr(img, "is_animated", False):
                         raise ValueError("Choose a still image.")
                     img.verify()
+                self.specs[self.display_map.index].pop("engine",None)
                 self.specs[self.display_map.index]["image"] = path
                 self.image_folder = str(Path(path).parent)
                 self.specs[self.display_map.index]["label"] = Path(path).name
                 self.filename.setText(Path(path).name)
+                self.select_monitor(self.display_map.index)
                 self.changed()
             except Exception as exc:
                 self.report(str(exc), True)
@@ -1069,15 +1117,15 @@ class Window(QMainWindow):
         entries = copy.deepcopy(self.entries)
         matches,_ = monitor_match(entries,self.live)
         for spec,m in zip(self.specs,self.live):
-            if not spec["image"]:
-                continue  # A newly connected monitor can be left unchanged.
+            if not spec["image"] and not spec.get("engine"):
+                continue
             old = next((e for e,live in matches if live is m), None)
             item = {"monitor":m, "spec":copy.deepcopy(spec)}
             if old:
                 entries[entries.index(old)] = item
             else:
                 entries.append(item)
-        if not entries or any(not e["spec"]["image"] for e in entries):
+        if not entries or any(not e["spec"]["image"] and not e["spec"].get("engine") for e in entries):
             raise ValueError("Choose an image for each display in the profile.")
         return {"id":p["id"] if p else str(uuid.uuid4()), "name":name,
                 "activity":p.get("activity") if p else plasma.snapshot(self.live)["activity"], "entries":entries}
@@ -1132,7 +1180,8 @@ class Window(QMainWindow):
                     if self.store.load()['revision']!=state['revision']:
                         raise RuntimeError("Profiles changed elsewhere. Reopen PlasmaPaper before saving.")
                     for entry in profile['entries']:
-                        entry['spec']['image']=self.store.import_image(entry['spec']['image'])
+                        if not entry['spec'].get('engine'):
+                            entry['spec']['image']=self.store.import_image(entry['spec']['image'])
                     state['profiles']=[profile if p['id']==profile['id'] else p for p in state['profiles']]
                     if not any(p['id']==profile['id'] for p in state['profiles']):
                         state['profiles'].append(profile)
@@ -1263,6 +1312,9 @@ class Window(QMainWindow):
             place_grips(self)
 
     def closeEvent(self,event):
+        if self.tray and not self.quitting and not self.once:
+            if self.modal:self.modal.reject()
+            self.hide();event.ignore();return
         if self.once_completed:
             self.busy=False
             QApplication.instance().removeEventFilter(self)
