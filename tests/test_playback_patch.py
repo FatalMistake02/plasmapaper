@@ -5,6 +5,8 @@ from PyQt6.QtCore import QUrl,QMetaObject,Q_ARG
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtQml import QQmlEngine,QQmlComponent
 from PyQt6.QtTest import QTest
+from PyQt6.QtQuick import QQuickView
+from PyQt6.QtGui import QImage,QColor
 from plasmapaper.playback_patch import LOADER,patch,FIRST_FRAME_HANDLER
 
 
@@ -98,3 +100,50 @@ Item {
             self.assertTrue(obj.property('existingHandlerCalled'))
             self.assertTrue(obj.property('playbackStarted'))
             obj.deleteLater();QTest.qWait(1)
+
+    def test_loading_image_stays_above_new_player_until_first_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'contents/ui').mkdir(parents=True)
+            preview=QImage(32,32,QImage.Format.Format_ARGB32);preview.fill(QColor('red'))
+            preview.save(str(root/'preview.png'))
+            main=root/'contents/ui/main.qml'
+            main.write_text('''import QtQuick
+Item {
+    id: background
+    width: 32; height: 32
+    property int plasmapaperGeneration: 0
+    readonly property int plasmapaperPlaybackRevision: 2
+    property bool plasmapaperFirstFrame: false
+    property string nowBackend: "scene"
+    property var wallpaper: ({configuration: {PlasmaPaperPreview: "'''+(root/'preview.png').as_uri()+'''"}})
+    function autoPause() {}
+    Connections {
+        target: background
+        function onSig_backendFirstFrame(backname) {
+            background.plasmapaperFirstFrame = true;
+        }
+    }
+    Image {
+        anchors.fill: parent
+        source: wallpaper.configuration.PlasmaPaperPreview
+        fillMode: Image.Stretch
+        visible: !background.plasmapaperFirstFrame
+        cache: true
+    }
+    Rectangle { anchors.fill: parent; color: background.plasmapaperFirstFrame ? "green" : "black" }
+    signal sig_backendFirstFrame(string backname)
+}''')
+            self.assertTrue(patch(root));self.assertFalse(patch(root))
+            view=QQuickView();view.setSource(QUrl.fromLocalFile(str(main)))
+            self.assertEqual(view.status(),QQuickView.Status.Ready,[e.toString() for e in view.errors()])
+            view.show();QTest.qWait(60)
+            image=view.grabWindow();self.assertFalse(image.isNull())
+            self.assertEqual(image.pixelColor(16,16).name(),'#ff0000')
+            QMetaObject.invokeMethod(view.rootObject(),'sig_backendFirstFrame',Q_ARG(str,'scene'))
+            QTest.qWait(60)
+            self.assertEqual(view.grabWindow().pixelColor(16,16).name(),'#008000')
+            view.rootObject().setProperty('plasmapaperFirstFrame',False)
+            view.rootObject().setProperty('nowBackend','InfoShow')
+            QTest.qWait(60)
+            self.assertEqual(view.grabWindow().pixelColor(16,16).name(),'#000000')
+            view.close();view.deleteLater();QTest.qWait(1)

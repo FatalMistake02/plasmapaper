@@ -5,7 +5,7 @@ FIRST_FRAME_HANDLER = """    onSig_backendFirstFrame: {
         background.autoPause();
     }
 """
-FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevision: 2
+FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevision: 3
     Connections {
         target: background
         function onSig_backendFirstFrame(backname) {
@@ -17,11 +17,18 @@ FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevisio
 
 
 def repair_first_frame(text):
-    if 'readonly property int plasmapaperPlaybackRevision: 2' in text:
+    if 'readonly property int plasmapaperPlaybackRevision: 3' in text:
         return text
-    return text.replace(FIRST_FRAME_HANDLER, '').replace(
-        '    property bool plasmapaperFirstFrame: false',
-        FIRST_FRAME_CONNECTION + '    property bool plasmapaperFirstFrame: false', 1)
+    text=text.replace(FIRST_FRAME_HANDLER, '')
+    if 'readonly property int plasmapaperPlaybackRevision: 2' in text:
+        text=text.replace('plasmapaperPlaybackRevision: 2', 'plasmapaperPlaybackRevision: 3')
+    else:
+        text=text.replace('    property bool plasmapaperFirstFrame: false',
+                          FIRST_FRAME_CONNECTION + '    property bool plasmapaperFirstFrame: false', 1)
+    text=text.replace('        visible: !background.plasmapaperFirstFrame\n',
+                      '        visible: !background.plasmapaperFirstFrame && background.nowBackend !== "InfoShow"\n', 1)
+    return text.replace('    Image {\n        anchors.fill: parent\n        source: wallpaper.configuration.PlasmaPaperPreview',
+                        '    Image {\n        z: 1\n        anchors.fill: parent\n        source: wallpaper.configuration.PlasmaPaperPreview', 1)
 
 
 LOADER='''        property int plasmapaperGeneration: 0
