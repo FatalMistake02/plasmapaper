@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
     QMenu, QScrollArea, QSlider, QStyledItemDelegate, QStyle,
     QAbstractSpinBox, QSizePolicy, QGraphicsOpacityEffect)
 from .appearance import DARK, LIGHT, palette, stylesheet, icon, Button, ElidedLabel
-from . import plasma, modals, engine, engine_gui, engine_preview
+from . import plasma, modals, engine, engine_gui, engine_preview, profile_previews
 from .chrome import TitleBar, create_grips, place_grips
 from .core import MODES, default_spec, compose, monitor_match, preview_source
 from .motion import StatusButton, RevealSlot, AnimatedMenu, AnimatedIconButton, motion_enabled, fade_in
@@ -253,6 +253,7 @@ class Window(QMainWindow):
         self.preview_cache = {}
         self.profile_thumbs = {}
         self.profile_thumb_versions = {}
+        self.profile_disk_versions = {}
         self.dark_appearance = QApplication.palette().window().color().lightness() < 128
         QApplication.setStyle("Fusion")
         QApplication.setEffectEnabled(Qt.UIEffect.UI_AnimateMenu,False)
@@ -712,6 +713,16 @@ class Window(QMainWindow):
             for p in self.state['profiles']:
                 self.profiles.addItem(QListWidgetItem(p['name']))
         for i,p in enumerate(self.state['profiles']):
+            path=profile_previews.image_path(self.store,p['id'])
+            try:
+                modified=path.stat().st_mtime_ns
+                if self.profile_disk_versions.get(p['id'])!=modified:
+                    image=QImage(str(path))
+                    if not image.isNull():
+                        self.profile_thumbs[p['id']]=QPixmap.fromImage(image)
+                        self.profile_thumb_versions[p['id']]=image.text('plasmapaper_source')
+                        self.profile_disk_versions[p['id']]=modified
+            except OSError:pass
             item = self.profiles.item(i)
             item.setText(p['name'])
             item.setData(Qt.ItemDataRole.UserRole,p['id'])
@@ -883,6 +894,7 @@ class Window(QMainWindow):
         self.preview_timer.start()
 
     def make_previews(self):
+        self.preview_timer.setInterval(45)
         if self.preview_worker:
             self.preview_timer.start()
             return
@@ -890,12 +902,12 @@ class Window(QMainWindow):
         specs, live = copy.deepcopy(self.specs), copy.deepcopy(self.live)
         cache = self.frame_cache.copy()
         thumbnail_sources = []
+        profile_state=copy.deepcopy(self.state)
+        export_retry=[False]
         for profile in self.state['profiles']:
             if profile['entries']:
                 entry = max(profile['entries'],key=lambda e:e['monitor']['pixels'][0]/e['monitor']['pixels'][1])
-                key=json.dumps([entry['spec'],entry['monitor']['pixels']],sort_keys=True)
-                if self.profile_thumb_versions.get(profile['id'])!=key:
-                    thumbnail_sources.append((profile['id'],key,copy.deepcopy(entry)))
+                thumbnail_sources.append((profile['id'],copy.deepcopy(entry)))
         def task():
             import json
             images, errors = {}, []
@@ -927,15 +939,22 @@ class Window(QMainWindow):
                 except Exception as exc:
                     errors.append('Rendered frame unavailable for '+spec.get('label','wallpaper'))
             thumbnails = {}
-            for profile_id,key,entry in thumbnail_sources:
+            exports = {}
+            for profile_id,entry in thumbnail_sources:
                 try:
                     frame_spec=engine_preview.preview_spec(entry['spec'],entry['monitor']['pixels'],generate=False)
-                    image=compose(frame_spec,entry['monitor']['pixels'],preview=(256,144))
-                    from PIL import ImageOps
-                    thumb = ImageOps.fit(image,(256,144))
+                    key=profile_previews.source_key(entry,frame_spec)
+                    if self.profile_thumb_versions.get(profile_id)==key:continue
+                    thumb=profile_previews.thumbnail(entry)
+                    exports[profile_id]=thumb
                     thumbnails[profile_id] = (key,QImage(thumb.tobytes(),256,144,256*3,QImage.Format.Format_RGB888).copy())
                 except (OSError, ValueError):
                     continue
+            try:
+                with self.store.locked():
+                    if self.store.load()['revision']==profile_state['revision']:
+                        profile_previews.publish(self.store,profile_state,exports)
+            except RuntimeError:export_retry[0]=True
             return revision,images,errors,thumbnails
         def done(result):
             rev, images, errors, thumbnails = result
@@ -957,6 +976,9 @@ class Window(QMainWindow):
                 self.profile_thumbs[profile_id] = QPixmap.fromImage(image)
                 self.profile_thumb_versions[profile_id] = key
             self.profiles.viewport().update()
+            if export_retry[0]:
+                for profile_id in thumbnails:self.profile_thumb_versions.pop(profile_id,None)
+                self.preview_timer.start(250)
             if errors:
                 self.report("Preview: " + errors[0],True)
         def finished():

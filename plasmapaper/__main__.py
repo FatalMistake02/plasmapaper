@@ -20,6 +20,7 @@ def select(state, query):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PlasmaPaper — native KDE Plasma 6 wallpaper profiles")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--export-previews",action="store_true",help="Export saved profile card thumbnails and print their folder")
     group.add_argument("--list", action="store_true", help="List saved profiles without opening the GUI")
     group.add_argument("--apply", metavar="PROFILE", help="Apply a saved profile by name or ID, then exit")
     group.add_argument("--next", action="store_true", help="Apply the next profile, then exit")
@@ -58,6 +59,11 @@ def main(argv=None):
         app.commitDataRequest.connect(lambda manager: manager.setRestartHint(manager.RestartHint.RestartNever))
         from . import plasma
         from .desktop import sync_desktop
+        if args.export_previews:
+            from .profile_previews import rebuild
+            with store.locked():
+                print(rebuild(store,store.load()))
+            return 0
         if args.diagnose:
             live = plasma.monitors()
             print(json.dumps({"monitors":live,"plasma":plasma.snapshot(live)},indent=2))

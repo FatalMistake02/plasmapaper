@@ -10,6 +10,8 @@ def desktop_quote(value):
 def sync_desktop(store, state):
     if getattr(store,"once",False):
         return
+    from .profile_previews import publish
+    publish(store,state)
     launcher = Path.home() / ".local/bin/plasmapaper"
     if not launcher.exists():
         return  # Running from source does not install launchers into the system.

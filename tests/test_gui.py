@@ -56,6 +56,19 @@ class GuiTests(unittest.TestCase):
         for p in self.patches:p.stop()
         self.temp.cleanup()
 
+    def test_profile_cards_load_from_disk_without_regeneration(self):
+        self.wait(lambda:'a' in self.window.profile_thumbs and not self.window.preview_worker)
+        card=self.window.profile_thumbs['a'].toImage().copy()
+        self.window.preview_timer.stop()
+        self.window.quitting=True
+        self.window.close()
+        with patch('plasmapaper.gui.profile_previews.thumbnail',wraps=__import__('plasmapaper.profile_previews',fromlist=['thumbnail']).thumbnail) as render:
+            self.window=Window(self.store)
+            self.assertEqual(self.window.profile_thumbs['a'].toImage().pixelColor(128,72),card.pixelColor(128,72))
+            self.window.show()
+            self.wait(lambda:not self.window.preview_worker and not self.window.preview_timer.isActive())
+            render.assert_not_called()
+
     def test_profile_card_changes_only_after_save_not_edit_or_apply(self):
         self.window.profiles.setCurrentRow(0)
         self.wait(lambda:'a' in self.window.profile_thumbs and not self.window.preview_worker)
