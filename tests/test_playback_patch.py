@@ -7,7 +7,7 @@ from PyQt6.QtQml import QQmlEngine,QQmlComponent
 from PyQt6.QtTest import QTest
 from PyQt6.QtQuick import QQuickView
 from PyQt6.QtGui import QImage,QColor
-from plasmapaper.playback_patch import LOADER,patch,FIRST_FRAME_HANDLER,reuse_scene_player
+from plasmapaper.playback_patch import LOADER,patch,FIRST_FRAME_HANDLER,isolate_scene_player
 
 
 class PlaybackPatchTests(unittest.TestCase):
@@ -115,6 +115,7 @@ Item {
     readonly property int plasmapaperPlaybackRevision: 2
     property bool plasmapaperFirstFrame: false
     property string nowBackend: "scene"
+    property bool reducedMotion: false
     property var wallpaper: ({configuration: {PlasmaPaperPreview: "'''+(root/'preview.png').as_uri()+'''"}})
     function autoPause() {}
     Connections {
@@ -140,7 +141,11 @@ Item {
             image=view.grabWindow();self.assertFalse(image.isNull())
             self.assertEqual(image.pixelColor(16,16).name(),'#ff0000')
             QMetaObject.invokeMethod(view.rootObject(),'sig_backendFirstFrame',Q_ARG(str,'scene'))
-            QTest.qWait(60)
+            QTest.qWait(120)
+            middle=view.grabWindow().pixelColor(16,16)
+            self.assertGreater(middle.red(),0)
+            self.assertGreater(middle.green(),0)
+            QTest.qWait(260)
             self.assertEqual(view.grabWindow().pixelColor(16,16).name(),'#008000')
             view.rootObject().setProperty('plasmapaperFirstFrame',False)
             view.rootObject().setProperty('nowBackend','InfoShow')
@@ -148,12 +153,15 @@ Item {
             self.assertEqual(view.grabWindow().pixelColor(16,16).name(),'#000000')
             view.close();view.deleteLater();QTest.qWait(1)
 
-    def test_scene_switch_reuses_player_and_web_switch_rebuilds(self):
-        branch='''        if(type_changed || path_changed || is_infobackend || !source || web_wid_changed) {
+    def test_scene_switch_replaces_previous_player(self):
+        branch='''        if(type_changed || (path_changed && type !== "scene") || !backendLoader.item || is_infobackend || !source || web_wid_changed) {
             loadBackend();
+        } else if(path_changed) {
+            background.plasmapaperFirstFrame = false;
+            backendLoader.item.source = path;
         }
         backendWorkshopId = wid;'''
-        branch=reuse_scene_player(branch)
+        branch=isolate_scene_player(branch)
         with tempfile.TemporaryDirectory() as directory:
             main=Path(directory)/'main.qml'
             main.write_text('''import QtQuick
@@ -176,9 +184,8 @@ Item {
             obj=component.create()
             self.assertIsNotNone(obj,[e.toString() for e in component.errors()])
             QMetaObject.invokeMethod(obj,'choose',Q_ARG('QVariant','scene'))
-            self.assertEqual(obj.property('loads'),0)
-            self.assertEqual(obj.property('result'),'new')
-            self.assertFalse(obj.property('plasmapaperFirstFrame'))
-            QMetaObject.invokeMethod(obj,'choose',Q_ARG('QVariant','web'))
             self.assertEqual(obj.property('loads'),1)
+            self.assertEqual(obj.property('result'),'old')
+            QMetaObject.invokeMethod(obj,'choose',Q_ARG('QVariant','web'))
+            self.assertEqual(obj.property('loads'),2)
             obj.deleteLater();QTest.qWait(1)

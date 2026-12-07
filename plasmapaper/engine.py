@@ -79,9 +79,18 @@ def framing_installed():
 
 
 def playback_updated():
+    from .native_playback import needs_update
+    if needs_update():return False
     path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
                               'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
-    return bool(path and 'readonly property int plasmapaperPlaybackRevision: 4' in Path(path).read_text())
+    if not path:return False
+    text=Path(path).read_text()
+    if 'readonly property int plasmapaperPlaybackRevision: 5' not in text:return False
+    from .native_playback import available
+    if available():
+        scene=Path(path).parent/'backend/Scene.qml'
+        return 'id: plasmapaperCaptureDelay' in text and scene.is_file() and 'PlasmaPaperScene.SceneViewer {' in scene.read_text()
+    return True
 
 
 def config_root():

@@ -8,7 +8,7 @@ if [ ! -f "$SOURCE_DIR/plasmapaper/__main__.py" ]; then
     trap 'rm -rf "$PLASMAPAPER_TEMP"' 0
     trap 'exit 1' 1 2 15
     echo 'Downloading PlasmaPaper…'
-    curl -fsSL 'https://github.com/FatalMistake02/plasmapaper/archive/refs/tags/v1.13.3.tar.gz' -o "$PLASMAPAPER_TEMP/source.tar.gz"
+    curl -fsSL 'https://github.com/FatalMistake02/plasmapaper/archive/refs/tags/v1.13.4.tar.gz' -o "$PLASMAPAPER_TEMP/source.tar.gz"
     tar -xzf "$PLASMAPAPER_TEMP/source.tar.gz" --strip-components=1 -C "$PLASMAPAPER_TEMP"
     sh "$PLASMAPAPER_TEMP/install.sh"
     exit 0
@@ -45,5 +45,9 @@ from plasmapaper.desktop import sync_desktop
 store=Store()
 with store.locked():
     sync_desktop(store,store.load())
+from plasmapaper.engine import installed
+if installed():
+    from plasmapaper.engine_setup import ensure_framing
+    ensure_framing()
 print('Installed PlasmaPaper: ' + str(launcher))
 PY

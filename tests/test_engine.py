@@ -96,7 +96,7 @@ class EngineTests(unittest.TestCase):
         preview.assert_called_once_with(spec,self.monitor['pixels'],generate=False)
         path=Path(QUrl(write.call_args.args[1][0]['config']['PlasmaPaperPreview']).toLocalFile())
         self.assertTrue(path.is_file())
-        with Image.open(path) as image:self.assertLessEqual(max(image.size),1280)
+        with Image.open(path) as image:self.assertEqual(image.size,tuple(self.monitor['pixels']))
 
     def test_apply_failure_restores_existing_property_files(self):
         store=Store(self.root/'store');spec=engine.spec(self.item)

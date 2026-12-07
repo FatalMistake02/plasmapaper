@@ -21,6 +21,9 @@ def cache_key(spec,size):
             'mode':spec['mode'],'color':spec['color'],'speed':spec['engine'].get('speed',1),'renderer':3}
     runtime=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'plasmapaper-playback/qml/com/github/captsilver/wallpaperEngineKde/libWallpaperEngineKde.so'
     if runtime.is_file():visual['runtime']=[runtime.stat().st_size,runtime.stat().st_mtime_ns]
+    from .native_playback import module_path
+    native=module_path()/'libplasmapaperscene.so'
+    if native.is_file():visual['native_runtime']=[native.stat().st_size,native.stat().st_mtime_ns]
     key=hashlib.sha256(json.dumps(visual,sort_keys=True).encode()).hexdigest()
     root=Path(os.environ.get('XDG_CACHE_HOME',Path.home()/'.cache'))/'plasmapaper/frames'
     return item,root/(key+'.png')

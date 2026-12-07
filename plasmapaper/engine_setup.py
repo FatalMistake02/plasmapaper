@@ -45,9 +45,13 @@ def install():
         plugin='com.github.captsilver.wallpaperEngineKde'
         shutil.copytree(root/'share/plasma/wallpapers'/plugin,data/'plasma/wallpapers'/plugin,dirs_exist_ok=True)
         shutil.copytree(root/'share/wek',runtime/'licenses',dirs_exist_ok=True)
+    from .native_playback import install as native_install
+    native_install()
     patch_framing(data/'plasma/wallpapers'/plugin)
     from .playback_patch import patch
     patch(data/'plasma/wallpapers'/plugin)
+    from .native_playback import patch as native_patch
+    native_patch(data/'plasma/wallpapers'/plugin)
     qml=str(runtime/'qml')
     previous=os.environ.get('QML_IMPORT_PATH','')
     paths=':'.join(dict.fromkeys([qml]+[p for p in previous.split(':') if p]))
@@ -114,9 +118,13 @@ def ensure_framing():
     data=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))
     target=data/'plasma/wallpapers'/PLUGIN
     if source.resolve()!=target.resolve():shutil.copytree(source,target,dirs_exist_ok=True)
-    changed=patch_framing(target)
+    from .native_playback import install as native_install
+    changed=native_install()
+    changed=patch_framing(target) or changed
     from .playback_patch import patch
     changed=patch(target) or changed
+    from .native_playback import patch as native_patch
+    changed=native_patch(target) or changed
     if changed:
         subprocess.run(['systemctl','--user','restart','plasma-plasmashell.service'],check=True,capture_output=True)
     return 'Playback ready'

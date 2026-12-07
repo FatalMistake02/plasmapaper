@@ -203,10 +203,10 @@ def apply_wallpapers(store, profile, live):
                 from .engine_preview import preview_spec
                 from .core import compose
                 frame=preview_spec(e['spec'],m['pixels'],generate=False)
-                key=hashlib.sha256(json.dumps([e['spec'],m['pixels'],frame['image'],Path(frame['image']).stat().st_mtime_ns],sort_keys=True).encode()).hexdigest()
+                key=hashlib.sha256(json.dumps(['full-frame-v1',e['spec'],m['pixels'],frame['image'],Path(frame['image']).stat().st_mtime_ns],sort_keys=True).encode()).hexdigest()
                 path=store.root/'playback-previews'/(key+'.png')
                 if not path.exists():
-                    image=compose(frame,m['pixels'],preview=(1280,1280))
+                    image=compose(frame,m['pixels'])
                     output=io.BytesIO();image.save(output,'PNG');atomic_write(path,output.getvalue())
                 entry['config']['PlasmaPaperPreview']=path.resolve().as_uri()
             entries.append(entry)

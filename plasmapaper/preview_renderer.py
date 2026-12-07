@@ -27,7 +27,8 @@ def qml_source(request):
             onFirstFrame: root.ready()
             onSceneLoadFailed: root.failed()
         }''' % ('true' if spec['mode']!='stretch' else 'false',source,assets,json.dumps(spec['engine'].get('speed',1)),json.dumps(json.dumps(props)))
-        imports='import com.github.captsilver.wallpaperEngineKde 1.2'
+        from .native_playback import available
+        imports='import PlasmaPaper.Scene 1.0' if available() else 'import com.github.captsilver.wallpaperEngineKde 1.2'
     else:
         values={key:{'value':props.get(key,value.get('value'))} for key,value in item['properties'].items() if isinstance(value,dict)}
         apply='if(window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties) window.wallpaperPropertyListener.applyUserProperties('+json.dumps(values)+');'

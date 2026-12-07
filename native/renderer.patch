@@ -1,0 +1,433 @@
+diff --git a/qml_helper/HoverLeaveDebounce.h b/qml_helper/HoverLeaveDebounce.h
+index 8e99618..763fc35 100644
+--- a/qml_helper/HoverLeaveDebounce.h
++++ b/qml_helper/HoverLeaveDebounce.h
+@@ -6,7 +6,7 @@
+ #include <unordered_set>
+ #include <vector>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // Pure helpers for the hover-leave debounce SceneBackend uses so brief
+@@ -94,4 +94,4 @@ nextLeaveDeadlineMs(const std::unordered_map<std::string, PendingLeave>& pending
+     return next;
+ }
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/IPropertyDispatchSink.hpp b/qml_helper/IPropertyDispatchSink.hpp
+index 32cb1ac..2709249 100644
+--- a/qml_helper/IPropertyDispatchSink.hpp
++++ b/qml_helper/IPropertyDispatchSink.hpp
+@@ -21,7 +21,7 @@
+ 
+ #include "SceneWallpaper.hpp"
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ struct IPropertyDispatchSink {
+@@ -144,4 +144,4 @@ private:
+     wallpaper::SceneWallpaper* m_scene;
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/JsWatchdog.h b/qml_helper/JsWatchdog.h
+index 04ab31b..6d6209e 100644
+--- a/qml_helper/JsWatchdog.h
++++ b/qml_helper/JsWatchdog.h
+@@ -9,7 +9,7 @@
+ 
+ #include <QJSEngine>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // ---------------------------------------------------------------------------
+@@ -167,4 +167,4 @@ private:
+     std::chrono::steady_clock::time_point m_deadline {};
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/SceneAspect.h b/qml_helper/SceneAspect.h
+index 0c34c2d..b8e95de 100644
+--- a/qml_helper/SceneAspect.h
++++ b/qml_helper/SceneAspect.h
+@@ -1,6 +1,6 @@
+ #pragma once
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // Native aspect ratio (width / height) of a parsed scene's orthographic size.
+@@ -23,4 +23,4 @@ inline double computeNativeAspectRatio(bool loaded, float orthoW, float orthoH)
+     return static_cast<double>(orthoW) / static_cast<double>(orthoH);
+ }
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/SceneBackend.cpp b/qml_helper/SceneBackend.cpp
+index 9277df1..591cbfc 100644
+--- a/qml_helper/SceneBackend.cpp
++++ b/qml_helper/SceneBackend.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include <QtGui/QGuiApplication>
+ #include <QtGui/QOpenGLContext>
++#include <QtGui/QOpenGLFunctions>
+ #include <QtQuick/QQuickWindow>
+ 
+ #include <QtGui/QOffscreenSurface>
+@@ -69,7 +70,7 @@
+ #include <unistd.h>
+ #include "Utils/Logging.h"
+ 
+-using namespace scenebackend;
++using namespace plasmapaperscenebackend;
+ 
+ // Delegate to pure function in WPVolumeAnimation.h
+ #include "WPVolumeAnimation.h"
+@@ -120,7 +121,7 @@ wallpaper::FillMode ToWPFillMode(int fillMode) {
+ 
+ using sp_scene_t = std::shared_ptr<wallpaper::SceneWallpaper>;
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ class TextureNode : public QObject, public QSGSimpleTextureNode {
+@@ -267,6 +268,7 @@ public slots:
+     void newTexture() {
+         if (! m_scene->inited() || m_scene->exSwapchain() == nullptr) return;
+ 
++        if (auto* context = QOpenGLContext::currentContext()) context->functions()->glFinish();
+         wallpaper::ExHandle* exh = m_scene->exSwapchain()->eatFrame();
+         if (exh != nullptr) {
+             int id = exh->id();
+@@ -329,7 +331,7 @@ private:
+     };
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+ 
+ SceneObject::SceneObject(QQuickItem* parent): QQuickItem(parent) {
+     setFlag(ItemHasContents, true);
+@@ -343,7 +345,7 @@ SceneObject::SceneObject(QQuickItem* parent): QQuickItem(parent) {
+         m_scene = std::make_shared<wallpaper::SceneWallpaper>();
+         m_scene->init();
+         m_scene->setPropertyString(wallpaper::PROPERTY_CACHE_PATH, GetDefaultCachePath());
+-        m_dispatch = std::make_unique<scenebackend::SceneWallpaperDispatchSink>(m_scene.get());
++        m_dispatch = std::make_unique<plasmapaperscenebackend::SceneWallpaperDispatchSink>(m_scene.get());
+     }
+ 
+     connect(this, &SceneObject::firstFrame, this, &SceneObject::setupTextScripts);
+@@ -487,8 +489,8 @@ bool  SceneObject::muted() const { return m_muted; }
+ qreal SceneObject::nativeAspectRatio() const {
+     // Pure math + sentinel/guard live in SceneAspect.h so they can be unit-tested
+     // without standing up the Vulkan-backed QQuickItem.  Qualified to disambiguate
+-    // from this member (we are inside `using namespace scenebackend`).
+-    return scenebackend::computeNativeAspectRatio(m_sceneOrthoLoaded, m_sceneOrthoW, m_sceneOrthoH);
++    // from this member (we are inside `using namespace plasmapaperscenebackend`).
++    return plasmapaperscenebackend::computeNativeAspectRatio(m_sceneOrthoLoaded, m_sceneOrthoW, m_sceneOrthoH);
+ }
+ 
+ void SceneObject::setSource(const QUrl& source) {
+@@ -1697,7 +1699,7 @@ static void stripESModuleSyntax(QString& src) {
+ // exercise the same geometry without pulling in Qt Quick.
+ // makeCursorEvent lives in SceneCursorEvent.h for the same reason — and so
+ // the worldPosition/screenPosition unit contract is testable in isolation.
+-using scenebackend::makeCursorEvent;
++using plasmapaperscenebackend::makeCursorEvent;
+ 
+ // Shared across every SceneObject (one per monitor) rather than one instance
+ // per object: a wallpaper mirrored across screens logs the same text from
+@@ -4413,7 +4415,7 @@ void SceneObject::refreshEngineTickGlobals(qint64& lastTickMs, double frametimeF
+     // resize).  Real-Time Earth's `视角控制` reads csp for normalised drag
+     // math against screenResolution; Game of Life reads cwp for scene-ortho
+     // tooltip placement — the two surfaces are independent on purpose.
+-    scenebackend::writeCursorTickGlobals(
++    plasmapaperscenebackend::writeCursorTickGlobals(
+         m_cwpObj, m_cspObj, m_cursorSceneX, m_cursorSceneY, m_cursorScreenX, m_cursorScreenY);
+ }
+ 
+@@ -4789,8 +4791,8 @@ bool SceneObject::applyInterruptBackoff(bool tickInterrupted, int& consecutive,
+         return false;
+     }
+     consecutive++;
+-    if (scenebackend::shouldDisableAfterInterrupts(
+-            consecutive, scenebackend::JsWatchdog::kDisableAfterInterrupts) &&
++    if (plasmapaperscenebackend::shouldDisableAfterInterrupts(
++            consecutive, plasmapaperscenebackend::JsWatchdog::kDisableAfterInterrupts) &&
+         ! disabledFlag) {
+         disabledFlag = true;
+         if (timer) timer->stop();
+@@ -5880,7 +5882,7 @@ void SceneObject::cleanupTextScripts() {
+ // ─────────────────────────────────────────────────────────────────────────────
+ 
+ void SceneObject::setDispatchSinkForTesting(
+-    std::unique_ptr<scenebackend::IPropertyDispatchSink> sink) {
++    std::unique_ptr<plasmapaperscenebackend::IPropertyDispatchSink> sink) {
+     m_dispatch = std::move(sink);
+ }
+ 
+@@ -6086,7 +6088,7 @@ bool SceneObject::localStorageDirtyForTesting(bool global) const {
+ // names, malformed values, null m_scene) already lives on the SceneObject side,
+ // so duplicating it here would just create two places to keep in sync.
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ SceneScriptBridge::SceneScriptBridge(SceneObject* owner): QObject(owner), m_owner(owner) {}
+@@ -6183,7 +6185,7 @@ void SceneScriptBridge::videoSetRate(const QString& layerName, double rate) {
+     if (m_owner) m_owner->videoSetRate(layerName, rate);
+ }
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+ 
+ #include "SceneBackend.moc"
+ #include "moc_SceneTimerBridge.cpp"
+diff --git a/qml_helper/SceneBackend.hpp b/qml_helper/SceneBackend.hpp
+index 5ba9fef..107cfa7 100644
+--- a/qml_helper/SceneBackend.hpp
++++ b/qml_helper/SceneBackend.hpp
+@@ -28,7 +28,7 @@
+ 
+ Q_DECLARE_LOGGING_CATEGORY(wekdeScene)
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ class SceneTimerBridge;
+@@ -388,7 +388,7 @@ public:
+     // constructing so the ctor leaves m_scene / the default sink null).
+ 
+     // Swap the dispatch sink (takes ownership).  Test injects a recording fake.
+-    void setDispatchSinkForTesting(std::unique_ptr<scenebackend::IPropertyDispatchSink> sink);
++    void setDispatchSinkForTesting(std::unique_ptr<plasmapaperscenebackend::IPropertyDispatchSink> sink);
+ 
+     // Mirror of PropertyScriptState::Kind for the test seed API — same
+     // underlying values so routing (Visible/Vec3/Alpha/ParticleRate) matches.
+@@ -499,7 +499,7 @@ private:
+     bool m_inited { false };
+     bool m_enable_valid { false };
+     // Set by pause()/play().  Gates the property + color script loops (F19) via
+-    // scenebackend::scriptLoopShouldRun so a paused wallpaper (TTY-switch /
++    // plasmapaperscenebackend::scriptLoopShouldRun so a paused wallpaper (TTY-switch /
+     // suspend / battery / occlusion) stops burning its 125Hz/30Hz GUI-thread JS
+     // evaluation.  pause()/play() also stop/restart the timers themselves; this
+     // flag is the belt that idles the seed eval + any already-queued timer tick.
+@@ -511,7 +511,7 @@ private:
+     // setLayerSpriteFrame/applyLayerBatch).  Points at a
+     // SceneWallpaperDispatchSink wrapping m_scene in production; a test can swap
+     // it for a recording fake via setDispatchSinkForTesting() with m_scene null.
+-    std::unique_ptr<scenebackend::IPropertyDispatchSink> m_dispatch;
++    std::unique_ptr<plasmapaperscenebackend::IPropertyDispatchSink> m_dispatch;
+ 
+     // 500 ms debounce timer for QGuiApplication::screenRemoved.  Lazy-created
+     // the first time a screen is removed on this backend's window; cancelled
+@@ -924,4 +924,4 @@ protected:
+     QSGNode* updatePaintNode(QSGNode*, UpdatePaintNodeData*) override;
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/SceneCursorEvent.h b/qml_helper/SceneCursorEvent.h
+index d954b61..9207531 100644
+--- a/qml_helper/SceneCursorEvent.h
++++ b/qml_helper/SceneCursorEvent.h
+@@ -4,7 +4,7 @@
+ #include <QtQml/QJSValue>
+ #include <QString>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // Build the JS-visible cursor event object passed to cursorDown / cursorMove /
+@@ -62,4 +62,4 @@ inline void writeCursorTickGlobals(QJSValue& cwp, QJSValue& csp,
+     csp.setProperty("y", (double)screenY);
+ }
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/SceneCursorHitTest.h b/qml_helper/SceneCursorHitTest.h
+index 3dc064a..8bad72c 100644
+--- a/qml_helper/SceneCursorHitTest.h
++++ b/qml_helper/SceneCursorHitTest.h
+@@ -3,7 +3,7 @@
+ #include <QtQml/QJSValue>
+ #include <cmath>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // Camera-parallax parameters, mirror of WPShaderValueUpdater::m_parallax +
+@@ -108,4 +108,4 @@ inline bool hitTestLayerProxy(const QJSValue& thisLayerProxy, float sceneX, floa
+     return std::abs(sceneX - ox) < halfW && std::abs(sceneY - oy) < halfH;
+ }
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/SceneScriptBridge.h b/qml_helper/SceneScriptBridge.h
+index b9cbe88..2fcfcd3 100644
+--- a/qml_helper/SceneScriptBridge.h
++++ b/qml_helper/SceneScriptBridge.h
+@@ -4,7 +4,7 @@
+ #include <QJSValue>
+ #include <QString>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ class SceneObject;
+@@ -76,4 +76,4 @@ private:
+     SceneObject* m_owner;
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/SceneTimerBridge.h b/qml_helper/SceneTimerBridge.h
+index 98f8532..8bcb5a3 100644
+--- a/qml_helper/SceneTimerBridge.h
++++ b/qml_helper/SceneTimerBridge.h
+@@ -12,7 +12,7 @@
+ 
+ #include "JsWatchdog.h"
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ /// Provides setTimeout/setInterval/clearTimeout/clearInterval to QJSEngine.
+@@ -195,4 +195,4 @@ private:
+     bool m_capWarned { false };
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/ScriptDiagState.h b/qml_helper/ScriptDiagState.h
+index 3431b05..9c43d09 100644
+--- a/qml_helper/ScriptDiagState.h
++++ b/qml_helper/ScriptDiagState.h
+@@ -4,7 +4,7 @@
+ #include <string>
+ #include <unordered_set>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // Per-loaded-wallpaper, per-SceneObject diagnostics dedup / one-shot state.
+@@ -50,4 +50,4 @@ struct ScriptDiagState {
+     }
+ };
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/qml_helper/ScriptLoopGate.h b/qml_helper/ScriptLoopGate.h
+index 427715a..e46489f 100644
+--- a/qml_helper/ScriptLoopGate.h
++++ b/qml_helper/ScriptLoopGate.h
+@@ -2,7 +2,7 @@
+ 
+ #include <cstdint>
+ 
+-namespace scenebackend
++namespace plasmapaperscenebackend
+ {
+ 
+ // Gate for the SceneScript property + color evaluation loops (F19).
+@@ -82,4 +82,4 @@ inline bool audioRefreshShouldRun(uint64_t curFrameIdx, uint64_t lastRefreshedFr
+     return curFrameIdx == 0 || curFrameIdx != lastRefreshedFrameIdx;
+ }
+ 
+-} // namespace scenebackend
++} // namespace plasmapaperscenebackend
+diff --git a/src/Swapchain/TripleSwapchain.hpp b/src/Swapchain/TripleSwapchain.hpp
+index a824ffd..f74cb40 100644
+--- a/src/Swapchain/TripleSwapchain.hpp
++++ b/src/Swapchain/TripleSwapchain.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <atomic>
++#include <cstdint>
+ #include "Core/NoCopyMove.hpp"
+ 
+ namespace wallpaper
+@@ -7,17 +8,18 @@ namespace wallpaper
+ 
+ template<typename T>
+ class TripleSwapchain : NoCopy, NoMove {
++    static_assert(alignof(T)>=2);
+ public:
+     virtual ~TripleSwapchain() = default;
+ 
+     T* eatFrame() {
+-        if (! dirty().exchange(false)) return nullptr;
+-        presented() = ready().exchange(presented());
++        if (!(reinterpret_cast<std::uintptr_t>(ready().load()) & 1)) return nullptr;
++        presented() = untagged(ready().exchange(presented()));
+         return presented();
+     }
+     void renderFrame() {
+-        inprogress() = ready().exchange(inprogress());
+-        dirty().exchange(true);
++        inprogress() = untagged(ready().exchange(reinterpret_cast<T*>(
++            reinterpret_cast<std::uintptr_t>(inprogress().load()) | 1)));
+     }
+     T* getInprogress() { return inprogress(); }
+ 
+@@ -32,8 +34,9 @@ protected:
+     virtual std::atomic<T*>& inprogress() = 0;
+ 
+ private:
+-    std::atomic<bool>& dirty() { return m_dirty; };
+-    std::atomic<bool>  m_dirty { false };
++    static T* untagged(T* p) {
++        return reinterpret_cast<T*>(reinterpret_cast<std::uintptr_t>(p) & ~std::uintptr_t(1));
++    }
+ };
+ 
+ } // namespace wallpaper
+\ No newline at end of file
+diff --git a/src/VulkanRender/VulkanRender.cpp b/src/VulkanRender/VulkanRender.cpp
+index 6a34ead..3b575e4 100644
+--- a/src/VulkanRender/VulkanRender.cpp
++++ b/src/VulkanRender/VulkanRender.cpp
+@@ -1470,7 +1470,7 @@ void VulkanRender::Impl::drawFrameSwapchain() {
+         std::lock_guard<std::mutex> lock(m_pass_dump_mutex);
+         need_readback |= ! m_pending_pass_dump_dir.empty();
+     }
+-    if (need_readback) {
++    {
+         VVK_CHECK_DEVICE_LOST(waitFenceWithRetry(
+             [&rr](uint64_t wait_ns) {
+                 return rr.fence_frame.Wait(wait_ns);
+@@ -1572,9 +1572,11 @@ void VulkanRender::Impl::drawFrameOffscreen() {
+                 return rr.fence_frame.Wait(wait_ns);
+             },
+             vk_wait_time));
+-        takeScreenshotIfRequested(
+-            image.handle, m_ex_swapchain->format(), image.extent.width, image.extent.height);
+-        dumpPassesIfRequested();
++        if (need_readback) {
++            takeScreenshotIfRequested(
++                image.handle, m_ex_swapchain->format(), image.extent.width, image.extent.height);
++            dumpPassesIfRequested();
++        }
+     }
+ 
+     m_ex_swapchain->renderFrame();
