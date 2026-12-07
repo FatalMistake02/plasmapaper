@@ -1,5 +1,29 @@
 from pathlib import Path
 
+FIRST_FRAME_HANDLER = """    onSig_backendFirstFrame: {
+        plasmapaperFirstFrame = true;
+        background.autoPause();
+    }
+"""
+FIRST_FRAME_CONNECTION = """    readonly property int plasmapaperPlaybackRevision: 2
+    Connections {
+        target: background
+        function onSig_backendFirstFrame(backname) {
+            background.plasmapaperFirstFrame = true;
+            background.autoPause();
+        }
+    }
+"""
+
+
+def repair_first_frame(text):
+    if 'readonly property int plasmapaperPlaybackRevision: 2' in text:
+        return text
+    return text.replace(FIRST_FRAME_HANDLER, '').replace(
+        '    property bool plasmapaperFirstFrame: false',
+        FIRST_FRAME_CONNECTION + '    property bool plasmapaperFirstFrame: false', 1)
+
+
 LOADER='''        property int plasmapaperGeneration: 0
         property bool plasmapaperRetiring: false
         property var plasmapaperPending: null
@@ -51,7 +75,11 @@ LOADER='''        property int plasmapaperGeneration: 0
 def patch(root):
     root=Path(root);main=root/'contents/ui/main.qml';schema=root/'contents/config/main.xml'
     text=main.read_text()
-    if 'property int plasmapaperGeneration:' in text:return False
+    if 'property int plasmapaperGeneration:' in text:
+        repaired=repair_first_frame(text)
+        if repaired==text:return False
+        main.write_text(repaired)
+        return True
     start=text.index('        function load(url, properties) {')
     end=text.index('        function loadInfoShow(info)',start)
     if 'this.item.destroy(100)' not in text[start:end]:
@@ -67,10 +95,6 @@ def patch(root):
     text=text.replace('id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 200',
                       'id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 0')
     text=text.replace('    signal sig_backendFirstFrame(string backname)', '''    property bool plasmapaperFirstFrame: false
-    onSig_backendFirstFrame: {
-        plasmapaperFirstFrame = true;
-        background.autoPause();
-    }
     Image {
         anchors.fill: parent
         source: wallpaper.configuration.PlasmaPaperPreview
@@ -79,6 +103,7 @@ def patch(root):
         cache: true
     }
     signal sig_backendFirstFrame(string backname)''')
+    text=repair_first_frame(text)
     config=schema.read_text()
     if 'name="PlasmaPaperPreview"' not in config:
         config=config.replace('  </group>','    <entry name="PlasmaPaperPreview" type="String"><default></default></entry>\n  </group>',1)

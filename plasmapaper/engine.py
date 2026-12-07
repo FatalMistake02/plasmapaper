@@ -81,7 +81,7 @@ def framing_installed():
 def playback_updated():
     path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
                               'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
-    return bool(path and 'property int plasmapaperGeneration:' in Path(path).read_text())
+    return bool(path and 'readonly property int plasmapaperPlaybackRevision: 2' in Path(path).read_text())
 
 
 def config_root():

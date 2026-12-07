@@ -5,7 +5,7 @@ from PyQt6.QtCore import QUrl,QMetaObject,Q_ARG
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtQml import QQmlEngine,QQmlComponent
 from PyQt6.QtTest import QTest
-from plasmapaper.playback_patch import LOADER,patch
+from plasmapaper.playback_patch import LOADER,patch,FIRST_FRAME_HANDLER
 
 
 class PlaybackPatchTests(unittest.TestCase):
@@ -71,3 +71,30 @@ Item {
             self.assertNotIn('lauchPauseTimer.start()',main.read_text())
             self.assertIn('previous.Component.destruction.connect',main.read_text())
             self.assertIn('PlasmaPaperPreview',config.read_text())
+
+    def test_repairs_previous_release_and_preserves_existing_handler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'contents/ui').mkdir(parents=True)
+            main=root/'contents/ui/main.qml'
+            main.write_text('''import QtQuick
+Item {
+    id: background
+    property int plasmapaperGeneration: 0
+    property bool plasmapaperFirstFrame: false
+    property bool existingHandlerCalled: false
+    property bool playbackStarted: false
+    function autoPause() { playbackStarted = true; }
+'''+FIRST_FRAME_HANDLER+'''
+    signal sig_backendFirstFrame(string backname)
+    onSig_backendFirstFrame: (backname) => { existingHandlerCalled = true; }
+}''')
+            self.assertTrue(patch(root));self.assertFalse(patch(root))
+            engine=QQmlEngine();component=QQmlComponent(engine,QUrl.fromLocalFile(str(main)))
+            obj=component.create()
+            self.assertIsNotNone(obj,[e.toString() for e in component.errors()])
+            self.assertFalse(obj.property('plasmapaperFirstFrame'))
+            QMetaObject.invokeMethod(obj,'sig_backendFirstFrame',Q_ARG(str,'scene'))
+            self.assertTrue(obj.property('plasmapaperFirstFrame'))
+            self.assertTrue(obj.property('existingHandlerCalled'))
+            self.assertTrue(obj.property('playbackStarted'))
+            obj.deleteLater();QTest.qWait(1)
