@@ -87,6 +87,17 @@ class EngineTests(unittest.TestCase):
         spec['engine']['properties']['choice']='missing'
         with self.assertRaises(ValueError):engine.native_entry(spec,self.monitor)
 
+    def test_apply_stages_a_loading_frame_without_starting_another_renderer(self):
+        from PyQt6.QtCore import QUrl
+        spec=engine.spec(self.item);store=Store(self.root/'loading')
+        profile={'activity':'test','entries':[{'monitor':self.monitor,'spec':spec}]}
+        with patch('plasmapaper.engine.installed',return_value=True),patch('plasmapaper.engine.playback_updated',return_value=True),patch('plasmapaper.engine.config_root',return_value=self.root/'options'),patch('plasmapaper.plasma.snapshot',return_value={'activity':'test','entries':[]}),patch('plasmapaper.plasma.write_native',return_value=[]) as write,patch('plasmapaper.engine_preview.preview_spec',return_value=spec) as preview:
+            plasma.apply_wallpapers(store,profile,[self.monitor])
+        preview.assert_called_once_with(spec,self.monitor['pixels'],generate=False)
+        path=Path(QUrl(write.call_args.args[1][0]['config']['PlasmaPaperPreview']).toLocalFile())
+        self.assertTrue(path.is_file())
+        with Image.open(path) as image:self.assertLessEqual(max(image.size),1280)
+
     def test_apply_failure_restores_existing_property_files(self):
         store=Store(self.root/'store');spec=engine.spec(self.item)
         spec['engine']['properties']={'text':'changed'}

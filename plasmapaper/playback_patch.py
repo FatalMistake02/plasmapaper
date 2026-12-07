@@ -1,0 +1,86 @@
+from pathlib import Path
+
+LOADER='''        property int plasmapaperGeneration: 0
+        property bool plasmapaperRetiring: false
+        property var plasmapaperPending: null
+        function load(url, properties) {
+            plasmapaperGeneration++;
+            plasmapaperPending = {url: url, properties: properties,
+                                  source: background.wallpaperPath, generation: plasmapaperGeneration};
+            background.plasmapaperFirstFrame = false;
+            if (item) {
+                const previous = item;
+                item = null;
+                plasmapaperRetiring = true;
+                if (typeof previous.pause === "function") previous.pause();
+                previous.visible = false;
+                previous.Component.destruction.connect(function() {
+                    Qt.callLater(function() {
+                        backendLoader.plasmapaperRetiring = false;
+                        backendLoader.plasmapaperMount();
+                    });
+                });
+                previous.destroy();
+            } else if (!plasmapaperRetiring) {
+                Qt.callLater(function() { backendLoader.plasmapaperMount(); });
+            }
+        }
+        function plasmapaperMount() {
+            if (plasmapaperRetiring || !plasmapaperPending) return;
+            const request = plasmapaperPending;
+            plasmapaperPending = null;
+            const component = Qt.createComponent(request.url);
+            if (component.status !== Component.Ready) {
+                loadInfoShow(component.errorString());
+                return;
+            }
+            let created;
+            try { created = component.createObject(backendLoader, request.properties); }
+            catch (error) { loadInfoShow(String(error)); return; }
+            if (!created) return;
+            if (request.generation !== plasmapaperGeneration) { created.destroy(); return; }
+            item = created;
+            if (typeof created.source !== "undefined") created.source = request.source;
+            _fadeOpacity = 1.0;
+            loaded();
+            background.autoPause();
+        }
+'''
+
+
+def patch(root):
+    root=Path(root);main=root/'contents/ui/main.qml';schema=root/'contents/config/main.xml'
+    text=main.read_text()
+    if 'property int plasmapaperGeneration:' in text:return False
+    start=text.index('        function load(url, properties) {')
+    end=text.index('        function loadInfoShow(info)',start)
+    if 'this.item.destroy(100)' not in text[start:end]:
+        raise RuntimeError('Install the supported v1.5 playback release before updating playback.')
+    text=text[:start]+LOADER+text[end:]
+    anchor='        backendLoader.load(qmlsource, properties);\n        backendLoader.item.source = background.wallpaperPath;\n        sourceCallback();'
+    if anchor not in text:raise RuntimeError('The playback loader is not compatible with this update.')
+    text=text.replace(anchor,'        backendLoader.load(qmlsource, properties);')
+    text=text.replace('if(type_changed || is_infobackend || !source || web_wid_changed)',
+                      'if(type_changed || path_changed || is_infobackend || !source || web_wid_changed)')
+    text=text.replace('        } else if(path_changed) {\n            backendLoader.item.source = path;\n        }','        }')
+    text=text.replace('        lauchPauseTimer.start();','        background.autoPause();')
+    text=text.replace('id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 200',
+                      'id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 0')
+    text=text.replace('    signal sig_backendFirstFrame(string backname)', '''    property bool plasmapaperFirstFrame: false
+    onSig_backendFirstFrame: {
+        plasmapaperFirstFrame = true;
+        background.autoPause();
+    }
+    Image {
+        anchors.fill: parent
+        source: wallpaper.configuration.PlasmaPaperPreview
+        fillMode: Image.Stretch
+        visible: !background.plasmapaperFirstFrame
+        cache: true
+    }
+    signal sig_backendFirstFrame(string backname)''')
+    config=schema.read_text()
+    if 'name="PlasmaPaperPreview"' not in config:
+        config=config.replace('  </group>','    <entry name="PlasmaPaperPreview" type="String"><default></default></entry>\n  </group>',1)
+    main.write_text(text);schema.write_text(config)
+    return True

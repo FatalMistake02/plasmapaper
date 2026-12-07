@@ -1029,6 +1029,8 @@ class Window(QMainWindow):
         menu.addAction('Wallpaper Engine…',self.choose_engine)
         if engine.installed() and not engine.framing_installed():
             menu.addAction('Enable custom framing',self.enable_engine_framing)
+        elif engine.installed() and not engine.playback_updated():
+            menu.addAction('Update playback',self.enable_engine_framing)
         menu.exec(self.choose_button.mapToGlobal(self.choose_button.rect().bottomLeft()))
 
     def enable_engine_framing(self):

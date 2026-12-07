@@ -46,6 +46,8 @@ def install():
         shutil.copytree(root/'share/plasma/wallpapers'/plugin,data/'plasma/wallpapers'/plugin,dirs_exist_ok=True)
         shutil.copytree(root/'share/wek',runtime/'licenses',dirs_exist_ok=True)
     patch_framing(data/'plasma/wallpapers'/plugin)
+    from .playback_patch import patch
+    patch(data/'plasma/wallpapers'/plugin)
     qml=str(runtime/'qml')
     previous=os.environ.get('QML_IMPORT_PATH','')
     paths=':'.join(dict.fromkeys([qml]+[p for p in previous.split(':') if p]))
@@ -112,6 +114,9 @@ def ensure_framing():
     data=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))
     target=data/'plasma/wallpapers'/PLUGIN
     if source.resolve()!=target.resolve():shutil.copytree(source,target,dirs_exist_ok=True)
-    if patch_framing(target):
+    changed=patch_framing(target)
+    from .playback_patch import patch
+    changed=patch(target) or changed
+    if changed:
         subprocess.run(['systemctl','--user','restart','plasma-plasmashell.service'],check=True,capture_output=True)
-    return 'Framing ready'
+    return 'Playback ready'

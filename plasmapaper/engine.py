@@ -10,7 +10,7 @@ from PyQt6.QtCore import QStandardPaths
 
 PLUGIN = 'com.github.captsilver.wallpaperEngineKde'
 FIELDS = ('SteamLibraryPath','WallpaperWorkShopId','WallpaperSource','DisplayMode','BackgroundColor',
-          'MuteAudio','Volume','Speed','Fps','PauseMode','UserPaused','MouseInput','PerOptChanged','PlasmaPaperZoom','PlasmaPaperOffsetX','PlasmaPaperOffsetY')
+          'MuteAudio','Volume','Speed','Fps','PauseMode','UserPaused','MouseInput','PerOptChanged','PlasmaPaperZoom','PlasmaPaperOffsetX','PlasmaPaperOffsetY','PlasmaPaperPreview')
 
 
 def libraries(home=None):
@@ -76,6 +76,12 @@ def framing_installed():
     if not path or 'property real plasmapaperZoom:' not in Path(path).read_text():return False
     scene=Path(path).parent/'backend/Scene.qml'
     return scene.is_file() and 'readonly property bool plasmapaperFullScene:' in scene.read_text()
+
+
+def playback_updated():
+    path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
+                              'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
+    return bool(path and 'property int plasmapaperGeneration:' in Path(path).read_text())
 
 
 def config_root():

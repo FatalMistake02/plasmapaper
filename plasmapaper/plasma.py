@@ -72,7 +72,7 @@ function readFields(d,keys) {
 }
 var ds = desktopsForActivity(currentActivity());
 var out = {activity:currentActivity(), entries:[]};
-var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged", "PlasmaPaperZoom", "PlasmaPaperOffsetX", "PlasmaPaperOffsetY"];
+var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged", "PlasmaPaperZoom", "PlasmaPaperOffsetX", "PlasmaPaperOffsetY", "PlasmaPaperPreview"];
 for (var c of connectors) {
     var screen = screenForConnector(c);
     if (screen < 0) continue;
@@ -197,7 +197,19 @@ def apply_wallpapers(store, profile, live):
             if not engine.installed():raise RuntimeError('Wallpaper Engine playback support is not installed.')
             if (e['spec']['zoom']!=1 or e['spec']['x'] or e['spec']['y']) and not engine.framing_installed():
                 raise RuntimeError('Enable custom framing from Change wallpaper first.')
-            entries.append(engine.native_entry(e['spec'],m))
+            entry=engine.native_entry(e['spec'],m)
+            if engine.playback_updated():
+                import io
+                from .engine_preview import preview_spec
+                from .core import compose
+                frame=preview_spec(e['spec'],m['pixels'],generate=False)
+                key=hashlib.sha256(json.dumps([e['spec'],m['pixels'],frame['image'],Path(frame['image']).stat().st_mtime_ns],sort_keys=True).encode()).hexdigest()
+                path=store.root/'playback-previews'/(key+'.png')
+                if not path.exists():
+                    image=compose(frame,m['pixels'],preview=(1280,1280))
+                    output=io.BytesIO();image.save(output,'PNG');atomic_write(path,output.getvalue())
+                entry['config']['PlasmaPaperPreview']=path.resolve().as_uri()
+            entries.append(entry)
         else:
             entries.append({"connector":m["connector"],"plugin":"org.kde.image","image":render(store,e['spec'],m),
                             "fill":0,"color":e['spec']['color'],"blur":False,"geometry":m.get('geometry')})
