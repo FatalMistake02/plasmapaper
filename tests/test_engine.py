@@ -41,6 +41,32 @@ class EngineTests(unittest.TestCase):
         (self.folder/'project.json').write_text(json.dumps(data))
         with self.assertRaises(ValueError):engine.project(self.folder)
 
+    def test_packed_workshop_scene_is_listed_and_keeps_logical_scene_path(self):
+        data=json.loads((self.folder/'project.json').read_text())
+        data.update(type='scene',file='scene.json')
+        (self.folder/'project.json').write_text(json.dumps(data))
+        (self.folder/'scene.pkg').write_bytes(b'PKGV0001')
+        items=engine.wallpapers([self.library])
+        self.assertEqual(len(items),1)
+        self.assertEqual(items[0]['type'],'scene')
+        self.assertEqual(items[0]['file'],str(self.folder/'scene.json'))
+        entry=engine.native_entry(engine.spec(items[0]),self.monitor)
+        self.assertTrue(entry['config']['WallpaperSource'].endswith('/scene.json+scene'))
+        (self.folder/'scene.pkg').unlink()
+        self.assertEqual(engine.wallpapers([self.library]),[])
+
+    def test_scene_archive_does_not_allow_escaped_source_or_archive(self):
+        data=json.loads((self.folder/'project.json').read_text())
+        data.update(type='scene',file='../../outside.json')
+        (self.folder/'project.json').write_text(json.dumps(data))
+        archive=self.folder/'scene.pkg';archive.write_bytes(b'PKGV0001')
+        with self.assertRaises(ValueError):engine.project(self.folder)
+        data['file']='scene.json'
+        (self.folder/'project.json').write_text(json.dumps(data))
+        archive.unlink();(self.root/'outside.pkg').write_bytes(b'PKGV0001')
+        archive.symlink_to(self.root/'outside.pkg')
+        with self.assertRaises(ValueError):engine.project(self.folder)
+
     def test_steam_libraryfolders_discovery(self):
         home=self.root/'home';steam=home/'.steam/debian-installation/steamapps';steam.mkdir(parents=True)
         (steam/'libraryfolders.vdf').write_text('"path" "'+str(self.library)+'"')

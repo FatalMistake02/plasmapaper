@@ -32,7 +32,9 @@ def project(folder,library=''):
     if kind not in ('scene','web','video'):
         raise ValueError('This wallpaper type is not supported.')
     source=(folder/str(data.get('file',''))).resolve()
-    if not source.is_relative_to(folder) or not source.is_file():
+    archive=(folder/'scene.pkg').resolve()
+    packed=kind=='scene' and source.suffix.lower()=='.json' and archive.is_relative_to(folder) and archive.is_file()
+    if not source.is_relative_to(folder) or not (source.is_file() or packed):
         raise ValueError('The wallpaper files are missing or outside its folder.')
     preview=(folder/str(data.get('preview','preview.jpg'))).resolve()
     if not preview.is_relative_to(folder) or not preview.is_file():preview=None

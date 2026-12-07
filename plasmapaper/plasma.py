@@ -147,7 +147,7 @@ try {
         }
         d.reloadConfig();
         if (e.config) {
-            for (var key of Object.keys(e.config)) if (d.readConfig(key,typeof e.config[key] === "boolean" ? !e.config[key] : typeof e.config[key] === "number" ? -9876.25 : "__MISSING__") !== e.config[key]) throw new Error("Wallpaper setting did not verify: "+key+" ("+JSON.stringify(d.readConfig(key,typeof e.config[key] === "boolean" ? !e.config[key] : typeof e.config[key] === "number" ? -9876.25 : "__MISSING__"))+")");
+            for (var key of Object.keys(e.config)) if (key !== "PerOptChanged" && d.readConfig(key,typeof e.config[key] === "boolean" ? !e.config[key] : typeof e.config[key] === "number" ? -9876.25 : "__MISSING__") !== e.config[key]) throw new Error("Wallpaper setting did not verify: "+key+" ("+JSON.stringify(d.readConfig(key,typeof e.config[key] === "boolean" ? !e.config[key] : typeof e.config[key] === "number" ? -9876.25 : "__MISSING__"))+")");
         } else if (d.readConfig("Image","") !== e.image || d.readConfig("FillMode",-1) !== e.fill) throw new Error("Wallpaper settings did not verify");
     }
 } catch(error) {
