@@ -56,6 +56,15 @@ class GuiTests(unittest.TestCase):
         for p in self.patches:p.stop()
         self.temp.cleanup()
 
+    def test_saved_profile_refresh_does_not_wait_for_desktop_renderer(self):
+        self.window.profiles.setCurrentRow(0)
+        with patch('plasmapaper.gui.plasma.snapshot',side_effect=RuntimeError('Plasma did not respond within 15 seconds.')) as native:
+            self.window.refresh(initial=True)
+        native.assert_not_called()
+        self.assertEqual(self.window.profile_id,'a')
+        self.assertTrue(self.window.apply_button.isEnabled())
+        self.assertFalse(self.window.status_row.isVisible())
+
     def test_external_apply_updates_open_window(self):
         self.window.profiles.setCurrentRow(0)
         state=self.store.load();state['active']='a';self.store.save(state)

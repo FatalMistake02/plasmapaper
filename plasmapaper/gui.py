@@ -779,7 +779,6 @@ class Window(QMainWindow):
         try:
             self.live = plasma.monitors()
             self.topology_stale = False
-            plasma.snapshot(self.live)
             if initial and self.state["active"]:
                 self.profile_id = self.state["active"]
             if self.profile():
@@ -810,7 +809,6 @@ class Window(QMainWindow):
                 if old_profile!=self.profile():self.load_profile()
             elif old_profile:
                 self.profile_id=None
-                self.entries=plasma.current_profile(self.live)
                 self.show_entries()
         elif old_profile and not self.profile():
             self.profile_id=None
@@ -1031,8 +1029,6 @@ class Window(QMainWindow):
         menu.addAction('Wallpaper Engine…',self.choose_engine)
         if engine.installed() and not engine.framing_installed():
             menu.addAction('Enable custom framing',self.enable_engine_framing)
-        elif engine.installed() and not engine.startup_optimized():
-            menu.addAction('Optimize playback',self.enable_engine_framing)
         menu.exec(self.choose_button.mapToGlobal(self.choose_button.rect().bottomLeft()))
 
     def enable_engine_framing(self):
