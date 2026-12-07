@@ -56,6 +56,41 @@ class GuiTests(unittest.TestCase):
         for p in self.patches:p.stop()
         self.temp.cleanup()
 
+    def test_external_apply_updates_open_window(self):
+        self.window.profiles.setCurrentRow(0)
+        state=self.store.load();state['active']='a';self.store.save(state)
+        self.window.state=copy.deepcopy(state)
+        state['active']='b';self.store.save(state)
+        self.wait(lambda:self.window.profile_id=='b')
+        self.assertEqual(self.window.state['active'],'b')
+        self.assertFalse(self.window.dirty)
+
+    def test_external_apply_preserves_draft_and_save_uses_latest_state(self):
+        self.window.profiles.setCurrentRow(0)
+        self.window.offset_x.setValue(75)
+        history=copy.deepcopy(self.window.undo_stack)
+        state=self.store.load();state['active']='b'
+        state['profiles'][1]['name']='Changed elsewhere'
+        self.store.save(state)
+        self.window.sync_external_state()
+        self.assertTrue(self.window.dirty)
+        self.assertEqual(self.window.specs[0]['x'],75)
+        self.assertEqual(self.window.undo_stack,history)
+        self.window.save_only();self.wait(lambda:not self.window.busy)
+        latest=self.store.load()
+        self.assertEqual(latest['active'],'b')
+        self.assertEqual(latest['profiles'][1]['name'],'Changed elsewhere')
+        self.assertEqual(latest['profiles'][0]['entries'][0]['spec']['x'],75)
+        self.assertFalse(self.window.dirty)
+
+    def test_apply_accepts_external_revision_before_watcher_fires(self):
+        self.window.profiles.setCurrentRow(0)
+        state=self.store.load();state['active']='b';self.store.save(state)
+        with patch('plasmapaper.plasma.write_native',return_value=[{'connector':'DP-1'},{'connector':'HDMI-1'}]):
+            self.window.apply_current();self.wait(lambda:not self.window.busy)
+        self.assertEqual(self.store.load()['active'],'a')
+        self.assertFalse(self.window.status_row.isVisible())
+
     def test_profile_cards_load_from_disk_without_regeneration(self):
         self.wait(lambda:'a' in self.window.profile_thumbs and not self.window.preview_worker)
         card=self.window.profile_thumbs['a'].toImage().copy()

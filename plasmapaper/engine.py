@@ -78,6 +78,12 @@ def framing_installed():
     return scene.is_file() and 'readonly property bool plasmapaperFullScene:' in scene.read_text()
 
 
+def startup_optimized():
+    path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
+                              'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
+    return bool(path and 'Qt.callLater(background.autoPause);' in Path(path).read_text())
+
+
 def config_root():
     return Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'wekde/wallpaper'
 

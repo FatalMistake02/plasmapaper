@@ -3,7 +3,7 @@ import uuid
 import time
 import json
 from pathlib import Path
-from PyQt6.QtCore import Qt, QRectF, QTimer, QThread, pyqtSignal, QSize, QPointF, QEvent, QRect, QPropertyAnimation, QEasingCurve
+from PyQt6.QtCore import Qt, QRectF, QTimer, QFileSystemWatcher, QThread, pyqtSignal, QSize, QPointF, QEvent, QRect, QPropertyAnimation, QEasingCurve
 from PyQt6.QtGui import QColor, QPainter, QPen, QPixmap, QImage, QImageReader, QIcon, QAction, QKeySequence, QPainterPath, QFont
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QListWidget, QListWidgetItem, QFrame, QFormLayout, QComboBox,
@@ -236,6 +236,7 @@ class Window(QMainWindow):
         self.state = store.load()
         self.live, self.specs, self.entries = [], [], []
         self.profile_id = None
+        self.loaded_profile = None
         primary = QApplication.primaryScreen()
         self.selected_connector = primary.name() if primary else None
         self.dirty = False
@@ -276,6 +277,13 @@ class Window(QMainWindow):
         place_grips(self)
         self.populate_profiles()
         self.refresh(initial=True)
+        self.state_timer=QTimer(self)
+        self.state_timer.setSingleShot(True)
+        self.state_timer.setInterval(100)
+        self.state_timer.timeout.connect(self.sync_external_state)
+        self.store.root.mkdir(parents=True,exist_ok=True)
+        self.state_watcher=QFileSystemWatcher([str(self.store.root)],self)
+        self.state_watcher.directoryChanged.connect(lambda _:self.state_timer.start())
         app = QApplication.instance()
         app.screenAdded.connect(lambda _: self.topology_changed())
         app.screenRemoved.connect(lambda _: self.topology_changed())
@@ -786,6 +794,30 @@ class Window(QMainWindow):
             self.report(str(exc), True)
             self.apply_button.setEnabled(False)
 
+    def sync_external_state(self):
+        if self.busy:
+            self.state_timer.start(250);return
+        self.state_timer.setInterval(100)
+        try:latest=self.store.load()
+        except (OSError,ValueError):return
+        if latest['revision']==self.state['revision']:return
+        old_profile=copy.deepcopy(self.profile())
+        old_active=self.state['active']
+        self.state=latest
+        if not self.dirty:
+            if self.profile_id==old_active:self.profile_id=latest['active']
+            if self.profile():
+                if old_profile!=self.profile():self.load_profile()
+            elif old_profile:
+                self.profile_id=None
+                self.entries=plasma.current_profile(self.live)
+                self.show_entries()
+        elif old_profile and not self.profile():
+            self.profile_id=None
+            self.pending_name=old_profile['name']
+        self.populate_profiles()
+        self.update_selection()
+
     def select_profile(self, item):
         if item.data(Qt.ItemDataRole.UserRole)==self.profile_id:
             return
@@ -796,6 +828,7 @@ class Window(QMainWindow):
         self.load_profile()
 
     def load_profile(self):
+        self.loaded_profile=copy.deepcopy(self.profile())
         self.entries = copy.deepcopy(self.profile()["entries"])
         self.show_entries()
         self.populate_profiles()
@@ -998,6 +1031,8 @@ class Window(QMainWindow):
         menu.addAction('Wallpaper Engine…',self.choose_engine)
         if engine.installed() and not engine.framing_installed():
             menu.addAction('Enable custom framing',self.enable_engine_framing)
+        elif engine.installed() and not engine.startup_optimized():
+            menu.addAction('Optimize playback',self.enable_engine_framing)
         menu.exec(self.choose_button.mapToGlobal(self.choose_button.rect().bottomLeft()))
 
     def enable_engine_framing(self):
@@ -1088,11 +1123,12 @@ class Window(QMainWindow):
         if name and name != p["name"]:
             try:
                 with self.store.locked():
-                    draft = copy.deepcopy(self.state)
+                    draft = self.store.load()
                     next(x for x in draft["profiles"] if x["id"] == p["id"])["name"] = name
                     self.store.save(draft)
                     self.state = draft
                     sync_desktop(self.store, self.state)
+                if self.loaded_profile and self.loaded_profile['id']==p['id']:self.loaded_profile['name']=name
                 self.populate_profiles()
                 self.profile_title.setText(name)
             except Exception as exc:
@@ -1122,7 +1158,7 @@ class Window(QMainWindow):
             return
         try:
             with self.store.locked():
-                draft = copy.deepcopy(self.state)
+                draft = self.store.load()
                 draft["profiles"] = [x for x in draft["profiles"] if x["id"] != p["id"]]
                 if draft["active"] == p["id"]:
                     draft["active"] = None
@@ -1139,7 +1175,7 @@ class Window(QMainWindow):
     def toggle_login(self, checked):
         try:
             with self.store.locked():
-                draft = copy.deepcopy(self.state)
+                draft = self.store.load()
                 draft["login"] = checked
                 self.store.save(draft)
                 self.state = draft
@@ -1184,15 +1220,14 @@ class Window(QMainWindow):
             live=plasma.monitors()
             if live!=self.live:
                 raise RuntimeError("Display layout changed. Refresh before applying.")
-            state=copy.deepcopy(self.state)
             active_id=self.profile_id if not self.dirty else None
             def task():
                 with self.store.locked():
-                    if self.store.load()['revision']!=state['revision']:
-                        raise RuntimeError("Profiles changed elsewhere. Reopen PlasmaPaper before applying.")
+                    state=self.store.load()
                     result=plasma.apply_wallpapers(self.store,profile,live)
-                    if state['active']!=active_id:
-                        state['active']=active_id
+                    resolved_id=active_id if any(p['id']==active_id and p==profile for p in state['profiles']) else None
+                    if state['active']!=resolved_id:
+                        state['active']=resolved_id
                         self.store.save(state)
                     return state,result
             def applied(result):
@@ -1216,11 +1251,13 @@ class Window(QMainWindow):
             profile=self.prepare()
             if not profile:
                 return
-            state=copy.deepcopy(self.state)
             def task():
                 with self.store.locked():
-                    if self.store.load()['revision']!=state['revision']:
-                        raise RuntimeError("Profiles changed elsewhere. Reopen PlasmaPaper before saving.")
+                    latest=self.store.load()
+                    previous=next((p for p in latest['profiles'] if p['id']==profile['id']),None)
+                    if previous is not None and self.loaded_profile is not None and previous!=self.loaded_profile:
+                        raise RuntimeError("This profile was edited elsewhere. Your unsaved changes are still here.")
+                    state=latest
                     for entry in profile['entries']:
                         if not entry['spec'].get('engine'):
                             entry['spec']['image']=self.store.import_image(entry['spec']['image'])
@@ -1277,6 +1314,7 @@ class Window(QMainWindow):
 
     def saved(self, result):
         self.state, p, applied = result
+        self.loaded_profile=copy.deepcopy(p)
         self.profile_id = p["id"]
         self.pending_name = None
         self.entries = copy.deepcopy(p['entries'])
@@ -1319,11 +1357,9 @@ class Window(QMainWindow):
         if not self.may_discard():
             return
         live = plasma.monitors()
-        state = copy.deepcopy(self.state)
         def task():
             with self.store.locked():
-                if self.store.load()["revision"] != state["revision"]:
-                    raise RuntimeError("Profiles changed elsewhere. Reopen PlasmaPaper.")
+                state=self.store.load()
                 result = plasma.restore_original(self.store,state,live)
                 sync_desktop(self.store,state)
                 return state,result
@@ -1366,6 +1402,8 @@ class Window(QMainWindow):
             return
         if self.may_discard():
             self.preview_timer.stop()
+            self.state_timer.stop()
+            self.state_watcher.blockSignals(True)
             if self.preview_worker:
                 self.preview_worker.wait()
             event.accept()

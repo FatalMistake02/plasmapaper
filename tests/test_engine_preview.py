@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
 from plasmapaper import engine,engine_preview
-from plasmapaper.engine_setup import patch_framing
+from plasmapaper.engine_setup import patch_framing, patch_startup
 from plasmapaper.preview_renderer import qml_source
 
 
@@ -90,6 +90,16 @@ class PreviewTests(unittest.TestCase):
         self.assertAlmostEqual(scale*16/9,3413.3333333,places=4)
         self.assertEqual(scale,1920)
         self.assertIn('fillMode: SceneViewer.STRETCH',scene.read_text())
+
+    def test_startup_does_not_force_a_five_second_pause(self):
+        root=self.root/'startup';(root/'contents/ui').mkdir(parents=True)
+        main=root/'contents/ui/main.qml'
+        main.write_text('        lauchPauseTimer.start();\n    Timer {\n        id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 200\n    }\n')
+        self.assertTrue(patch_startup(root))
+        self.assertFalse(patch_startup(root))
+        self.assertNotIn('lauchPauseTimer.start()',main.read_text())
+        self.assertIn('Qt.callLater(background.autoPause)',main.read_text())
+        self.assertIn('interval: 0',main.read_text())
 
     def test_native_framing_values_roundtrip(self):
         (self.root/'steamapps/common/wallpaper_engine/assets').mkdir(parents=True)

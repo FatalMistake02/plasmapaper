@@ -46,6 +46,7 @@ def install():
         shutil.copytree(root/'share/plasma/wallpapers'/plugin,data/'plasma/wallpapers'/plugin,dirs_exist_ok=True)
         shutil.copytree(root/'share/wek',runtime/'licenses',dirs_exist_ok=True)
     patch_framing(data/'plasma/wallpapers'/plugin)
+    patch_startup(data/'plasma/wallpapers'/plugin)
     qml=str(runtime/'qml')
     previous=os.environ.get('QML_IMPORT_PATH','')
     paths=':'.join(dict.fromkeys([qml]+[p for p in previous.split(':') if p]))
@@ -56,6 +57,16 @@ def install():
     subprocess.run(['systemctl','--user','daemon-reload'],check=True,capture_output=True)
     subprocess.run(['systemctl','--user','restart','plasma-plasmashell.service'],check=True,capture_output=True)
     return 'Playback ready'
+
+
+def patch_startup(root):
+    main=Path(root)/'contents/ui/main.qml'
+    source=main.read_text()
+    updated=source.replace('        lauchPauseTimer.start();','        Qt.callLater(background.autoPause);')
+    updated=updated.replace('id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 200','id: sourcePauseTimer\n        running: false\n        repeat: false\n        interval: 0')
+    if updated==source:return False
+    main.write_text(updated)
+    return True
 
 
 def patch_framing(root):
@@ -112,6 +123,8 @@ def ensure_framing():
     data=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))
     target=data/'plasma/wallpapers'/PLUGIN
     if source.resolve()!=target.resolve():shutil.copytree(source,target,dirs_exist_ok=True)
-    if patch_framing(target):
+    changed=patch_framing(target)
+    changed=patch_startup(target) or changed
+    if changed:
         subprocess.run(['systemctl','--user','restart','plasma-plasmashell.service'],check=True,capture_output=True)
     return 'Framing ready'
