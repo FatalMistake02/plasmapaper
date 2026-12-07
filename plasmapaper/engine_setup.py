@@ -62,7 +62,24 @@ def patch_framing(root):
     root=Path(root)
     main=root/'contents/ui/main.qml';config=root/'contents/config/main.xml'
     source=main.read_text();schema=config.read_text()
-    if 'property real plasmapaperZoom:' in source:return False
+    changed=False
+    scene=root/'contents/ui/backend/Scene.qml'
+    if scene.is_file():
+        scene_source=scene.read_text()
+        if 'readonly property bool plasmapaperFullScene:' not in scene_source:
+            start=scene_source.find('        readonly property var  _box: Layout.letterboxSize(')
+            end=scene_source.find('ASPECTCROP: SceneViewer.ASPECTCROP })',start)
+            if start<0 or end<0:raise RuntimeError('This playback plugin version does not support full-scene positioning.')
+            end+=len('ASPECTCROP: SceneViewer.ASPECTCROP })')
+            scene_source=scene_source[:start]+'''        readonly property bool plasmapaperFullScene: true
+        readonly property real sceneScale: nativeAspectRatio > 0
+            ? (isCrop ? Math.max(parent.width/nativeAspectRatio,parent.height)
+                      : Math.min(parent.width/nativeAspectRatio,parent.height)) : parent.height
+        width: (isAspect || isCrop) && nativeAspectRatio > 0 ? sceneScale*nativeAspectRatio : parent.width
+        height: (isAspect || isCrop) && nativeAspectRatio > 0 ? sceneScale : parent.height
+        fillMode: SceneViewer.STRETCH'''+scene_source[end:]
+            scene.write_text(scene_source);changed=True
+    if 'property real plasmapaperZoom:' in source:return changed
     anchor='        id: backendLoader\n        anchors.fill: parent'
     if source.count(anchor)!=1:raise RuntimeError('This playback plugin version does not support custom framing.')
     framing='''

@@ -18,7 +18,7 @@ def cache_key(spec,size):
     stat=source.stat();manifest=(Path(item['folder'])/'project.json').stat()
     visual={'folder':item['folder'],'source':[stat.st_mtime_ns,stat.st_size,manifest.st_mtime_ns],
             'properties':spec['engine'].get('properties',{}),'size':list(size),
-            'mode':spec['mode'],'color':spec['color'],'speed':spec['engine'].get('speed',1),'renderer':2}
+            'mode':spec['mode'],'color':spec['color'],'speed':spec['engine'].get('speed',1),'renderer':3}
     runtime=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'plasmapaper-playback/qml/com/github/captsilver/wallpaperEngineKde/libWallpaperEngineKde.so'
     if runtime.is_file():visual['runtime']=[runtime.stat().st_size,runtime.stat().st_mtime_ns]
     key=hashlib.sha256(json.dumps(visual,sort_keys=True).encode()).hexdigest()
@@ -55,5 +55,5 @@ def preview_spec(spec,size,generate=True):
         for old in files[64:]:old.unlink(missing_ok=True)
     if not target.is_file():return spec
     result=copy.deepcopy(spec);result['image']=str(target)
-    if item['type']!='video':result['mode']='stretch'
+    if item['type']=='web':result['mode']='stretch'
     return result

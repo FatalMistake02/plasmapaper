@@ -12,21 +12,21 @@ def qml_source(request):
     props=spec['engine'].get('properties',{})
     if item['type']=='scene':
         assets=json.dumps(QUrl.fromLocalFile(str(Path(item['library'])/'steamapps/common/wallpaper_engine/assets')).toString())
-        mode={'fill':'ASPECTCROP','crop':'ASPECTCROP','fit':'STRETCH','stretch':'STRETCH'}.get(spec['mode'],'ASPECTCROP')
         body='''SceneViewer {
+            id: sceneFrame
             anchors.centerIn: parent
             property bool keepAspect: %s
-            width: keepAspect && nativeAspectRatio > 0 ? Math.min(root.width,root.height*nativeAspectRatio) : root.width
+            width: keepAspect && nativeAspectRatio > 0 ? Math.max(root.width,root.height*nativeAspectRatio) : root.width
             height: keepAspect && nativeAspectRatio > 0 ? width/nativeAspectRatio : root.height
             source: %s; assets: %s
             fps: 15; muted: true; speed: %s
             systemAudioCapture: false
-            fillMode: SceneViewer.%s
+            fillMode: SceneViewer.STRETCH
             userProperties: %s
             Component.onCompleted: play()
             onFirstFrame: root.ready()
             onSceneLoadFailed: root.failed()
-        }''' % ('true' if spec['mode']=='fit' else 'false',source,assets,json.dumps(spec['engine'].get('speed',1)),mode,json.dumps(json.dumps(props)))
+        }''' % ('true' if spec['mode']!='stretch' else 'false',source,assets,json.dumps(spec['engine'].get('speed',1)),json.dumps(json.dumps(props)))
         imports='import com.github.captsilver.wallpaperEngineKde 1.2'
     else:
         values={key:{'value':props.get(key,value.get('value'))} for key,value in item['properties'].items() if isinstance(value,dict)}
@@ -53,11 +53,12 @@ def qml_source(request):
 Rectangle {
  id: root
  width: %d; height: %d; color: %s
+ property var frameItem: %s
  signal ready()
  signal failed()
  %s
 }
-''' % (imports,w,h,json.dumps(spec['color']),body)
+''' % (imports,w,h,json.dumps(spec['color']),'sceneFrame' if item['type']=='scene' else 'root',body)
 
 
 def main():
@@ -65,7 +66,7 @@ def main():
     data=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))
     module=data/'plasmapaper-playback/qml'
     os.environ['QML_IMPORT_PATH']=str(module)+os.pathsep+os.environ.get('QML_IMPORT_PATH','')
-    from PyQt6.QtCore import QUrl,QTimer,Qt
+    from PyQt6.QtCore import QUrl,QTimer,Qt,QSize
     from PyQt6.QtGui import QGuiApplication
     from PyQt6.QtQuick import QQuickView
     app=QGuiApplication(['plasmapaper-preview'])
@@ -75,10 +76,18 @@ def main():
         view.setSource(QUrl.fromLocalFile(str(path)))
         if view.status()==QQuickView.Status.Error:return 1
         ready=False
+        grab=None
         def capture():
-            image=view.grabWindow().scaled(1280,720,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
-            if image.isNull() or not image.save(request['output']):app.exit(1)
-            else:app.quit()
+            nonlocal grab
+            item=view.rootObject().property('frameItem')
+            scale=min(1280/item.width(),1280/item.height(),1)
+            grab=item.grabToImage(QSize(max(1,round(item.width()*scale)),max(1,round(item.height()*scale))))
+            if grab is None:
+                app.exit(1);return
+            def save():
+                if grab.image().isNull() or not grab.saveToFile(request['output']):app.exit(1)
+                else:app.quit()
+            grab.ready.connect(save)
         def loaded():
             nonlocal ready
             if not ready:

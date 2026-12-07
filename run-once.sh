@@ -14,7 +14,7 @@ command -v tar >/dev/null 2>&1 || { echo 'tar is required.'; exit 1; }
 PLASMAPAPER_TEMP=$(mktemp -d)
 trap 'rm -rf "$PLASMAPAPER_TEMP"' 0
 trap 'exit 1' 1 2 15
-curl -fsSL 'https://github.com/FatalMistake02/plasmapaper/archive/refs/tags/v1.10.0.tar.gz' -o "$PLASMAPAPER_TEMP/source.tar.gz"
+curl -fsSL 'https://github.com/FatalMistake02/plasmapaper/archive/refs/tags/v1.10.1.tar.gz' -o "$PLASMAPAPER_TEMP/source.tar.gz"
 tar -xzf "$PLASMAPAPER_TEMP/source.tar.gz" --strip-components=1 -C "$PLASMAPAPER_TEMP"
 PYTHONPATH="$PLASMAPAPER_TEMP${PYTHONPATH:+:$PYTHONPATH}" "$PLASMAPAPER_PYTHON" -c 'from plasmapaper.plasma import find_qdbus; import sys; sys.exit(0 if find_qdbus() else "Qt D-Bus tools are required.")'
 cd "$PLASMAPAPER_TEMP"

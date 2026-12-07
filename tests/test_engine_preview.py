@@ -26,6 +26,7 @@ class PreviewTests(unittest.TestCase):
         with patch('plasmapaper.engine_preview.subprocess.run',side_effect=render) as run:
             first=engine_preview.preview_spec(self.spec,[3440,1440])
             self.assertNotEqual(first['image'],self.spec['image'])
+            self.assertEqual(first['mode'],self.spec['mode'])
             self.assertEqual(Image.open(first['image']).getpixel((0,0)),(0,0,255))
             again=engine_preview.preview_spec(self.spec,[3440,1440]);self.assertEqual(first,again)
             self.assertEqual(run.call_count,1)
@@ -70,6 +71,9 @@ class PreviewTests(unittest.TestCase):
         root=self.root/'plugin';(root/'contents/ui').mkdir(parents=True);(root/'contents/config').mkdir()
         main=root/'contents/ui/main.qml'
         main.write_text('Rectangle {\n    id: background\n    Item {\n        id: backendLoader\n        anchors.fill: parent\n    }\n}')
+        backend=root/'contents/ui/backend';backend.mkdir()
+        scene=backend/'Scene.qml'
+        scene.write_text('SceneViewer {\n        readonly property var  _box: Layout.letterboxSize(isAspect, nativeAspectRatio, parent.width, parent.height)\n        width: _box.width\n        height: _box.height\n        fillMode: Layout.fillModeFor(isAspect, isCrop, nativeAspectRatio,\n            { STRETCH: SceneViewer.STRETCH, ASPECTFIT: SceneViewer.ASPECTFIT, ASPECTCROP: SceneViewer.ASPECTCROP })\n}')
         config=root/'contents/config/main.xml';config.write_text('<kcfg>\n  <group name="General">\n  </group>\n</kcfg>')
         self.assertTrue(patch_framing(root))
         self.assertFalse(patch_framing(root))
@@ -77,6 +81,15 @@ class PreviewTests(unittest.TestCase):
         self.assertIn('/ Screen.devicePixelRatio',main.read_text())
         self.assertIn('Qt.matrix4x4',main.read_text())
         self.assertIn('clip: true',main.read_text())
+        from PyQt6.QtQml import QJSEngine
+        from PyQt6.QtWidgets import QApplication
+        app=QApplication.instance() or QApplication([])
+        js=QJSEngine()
+        formula=scene.read_text().split('readonly property real sceneScale: ',1)[1].split('\n        width:',1)[0]
+        scale=js.evaluate('var nativeAspectRatio=16/9; var isCrop=true; var parent={width:1080,height:1920}; '+formula).toNumber()
+        self.assertAlmostEqual(scale*16/9,3413.3333333,places=4)
+        self.assertEqual(scale,1920)
+        self.assertIn('fillMode: SceneViewer.STRETCH',scene.read_text())
 
     def test_native_framing_values_roundtrip(self):
         (self.root/'steamapps/common/wallpaper_engine/assets').mkdir(parents=True)

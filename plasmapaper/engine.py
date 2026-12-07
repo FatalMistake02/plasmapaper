@@ -73,7 +73,9 @@ def installed():
 def framing_installed():
     path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
                               'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
-    return bool(path and 'property real plasmapaperZoom:' in Path(path).read_text())
+    if not path or 'property real plasmapaperZoom:' not in Path(path).read_text():return False
+    scene=Path(path).parent/'backend/Scene.qml'
+    return scene.is_file() and 'readonly property bool plasmapaperFullScene:' in scene.read_text()
 
 
 def config_root():
