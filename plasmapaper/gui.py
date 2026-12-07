@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
     QMenu, QScrollArea, QSlider, QStyledItemDelegate, QStyle,
     QAbstractSpinBox, QSizePolicy, QGraphicsOpacityEffect)
 from .appearance import DARK, LIGHT, palette, stylesheet, icon, Button, ElidedLabel
-from . import plasma, modals, engine, engine_gui
+from . import plasma, modals, engine, engine_gui, engine_preview
 from .chrome import TitleBar, create_grips, place_grips
 from .core import MODES, default_spec, compose, monitor_match, preview_source
 from .motion import StatusButton, RevealSlot, AnimatedMenu, AnimatedIconButton, motion_enabled, fade_in
@@ -828,9 +828,9 @@ class Window(QMainWindow):
         self.filename.setText((spec.get("label") or Path(spec["image"]).name) if spec["image"] else "Choose an image for this display")
         self.color_button.setText(self.color.upper())
         animated=bool(spec.get('engine'))
-        for control in (self.zoom_row,self.zoom_slider,self.offsets_row,self.reset_button):control.setVisible(not animated)
+        for control in (self.zoom_row,self.zoom_slider,self.offsets_row,self.reset_button):control.setVisible(True)
         for i in range(self.mode.count()):
-            self.mode.model().item(i).setEnabled(not animated or self.mode.itemData(i) in ('fill','fit','stretch'))
+            self.mode.model().item(i).setEnabled(not animated or self.mode.itemData(i) in ('fill','fit','stretch','crop'))
         self.engine_controls.set_spec(spec)
         w,h = m["pixels"]
         self.inspector_title.setText(f"Display {index+1}")
@@ -899,24 +899,38 @@ class Window(QMainWindow):
         def task():
             import json
             images, errors = {}, []
+            def frame_key(spec,m,frame):
+                path=Path(frame['image'])
+                return json.dumps([spec,m['pixels'],str(path),path.stat().st_mtime_ns],sort_keys=True)
+            def compose_frame(i,spec,m,frame):
+                if not frame['image']:return
+                key=frame_key(spec,m,frame)
+                if key in cache:
+                    images[i]=(key,cache[key]);return
+                img=compose(frame,m['pixels'],preview=(750,400))
+                qimage=QImage(img.tobytes(),img.width,img.height,img.width*3,QImage.Format.Format_RGB888).copy()
+                images[i]=(key,qimage)
             for i,(spec,m) in enumerate(zip(specs,live)):
-                if not spec["image"]:
-                    continue
+                if not spec['image'] and not spec.get('engine'):continue
                 try:
-                    key = json.dumps([spec,m["pixels"],Path(spec["image"]).stat().st_mtime_ns],sort_keys=True)
-                    if key in cache:
-                        images[i] = (key,cache[key])
-                        continue
-                    img = compose(spec,m["pixels"],preview=(750,400))
-                    qimage = QImage(img.tobytes(),img.width,img.height,img.width*3,QImage.Format.Format_RGB888).copy()
-                    images[i] = (key,qimage)
-                except Exception as exc:
-                    errors.append(str(exc))
+                    frame=engine_preview.preview_spec(spec,m['pixels'],generate=False)
+                    compose_frame(i,spec,m,frame)
+                except Exception as exc:errors.append(str(exc))
             worker.partial.emit((revision,images.copy(),[],{}))
+            for i,(spec,m) in enumerate(zip(specs,live)):
+                if not spec.get('engine'):continue
+                if revision!=self.preview_revision:return revision,images,[],{}
+                try:
+                    frame=engine_preview.preview_spec(spec,m['pixels'])
+                    compose_frame(i,spec,m,frame)
+                    worker.partial.emit((revision,images.copy(),[],{}))
+                except Exception as exc:
+                    errors.append('Rendered frame unavailable for '+spec.get('label','wallpaper'))
             thumbnails = {}
             for profile_id,key,entry in thumbnail_sources:
                 try:
-                    image=compose(entry['spec'],entry['monitor']['pixels'],preview=(256,144))
+                    frame_spec=engine_preview.preview_spec(entry['spec'],entry['monitor']['pixels'],generate=False)
+                    image=compose(frame_spec,entry['monitor']['pixels'],preview=(256,144))
                     from PIL import ImageOps
                     thumb = ImageOps.fit(image,(256,144))
                     thumbnails[profile_id] = (key,QImage(thumb.tobytes(),256,144,256*3,QImage.Format.Format_RGB888).copy())
@@ -960,7 +974,13 @@ class Window(QMainWindow):
         menu=AnimatedMenu(self)
         menu.addAction('Image…',self.choose_image)
         menu.addAction('Wallpaper Engine…',self.choose_engine)
+        if engine.installed() and not engine.framing_installed():
+            menu.addAction('Enable custom framing',self.enable_engine_framing)
         menu.exec(self.choose_button.mapToGlobal(self.choose_button.rect().bottomLeft()))
+
+    def enable_engine_framing(self):
+        from .engine_setup import ensure_framing
+        self.run_task(ensure_framing,lambda message:self.report(message),'Setting up framing…',self.apply_button)
 
     def choose_engine(self):
         chosen=engine_gui.choose(self)

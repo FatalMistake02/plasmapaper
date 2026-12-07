@@ -111,7 +111,7 @@ class EngineTests(unittest.TestCase):
         from unittest.mock import MagicMock
         from PyQt6.QtGui import QCloseEvent
         entries=[{'monitor':self.monitor,'spec':engine.spec(self.item)}]
-        with patch('plasmapaper.gui.plasma.monitors',return_value=[self.monitor]),patch('plasmapaper.gui.plasma.snapshot',return_value={'activity':'test','entries':[]}),patch('plasmapaper.gui.plasma.current_profile',return_value=entries):
+        with patch('plasmapaper.engine_preview.preview_spec',side_effect=lambda spec,size,generate=True:spec),patch('plasmapaper.gui.plasma.monitors',return_value=[self.monitor]),patch('plasmapaper.gui.plasma.snapshot',return_value={'activity':'test','entries':[]}),patch('plasmapaper.gui.plasma.current_profile',return_value=entries):
             window=Window(Store(self.root/'store'));window.show();QTest.qWait(100)
             window.tray=MagicMock();window.dirty=True
             event=QCloseEvent();window.closeEvent(event)
@@ -124,7 +124,7 @@ class EngineTests(unittest.TestCase):
     def test_customization_undo_save_and_apply_roundtrip(self):
         spec=engine.spec(self.item);store=Store(self.root/'store')
         entries=[{'monitor':self.monitor,'spec':spec}]
-        with patch('plasmapaper.gui.plasma.monitors',return_value=[self.monitor]),patch('plasmapaper.gui.plasma.snapshot',return_value={'activity':'test','entries':[]}),patch('plasmapaper.gui.plasma.current_profile',return_value=entries),patch('plasmapaper.gui.sync_desktop'),patch.dict(os.environ,{'PLASMAPAPER_PREVIEW_CACHE':str(self.root/'cache')}):
+        with patch('plasmapaper.gui.plasma.monitors',return_value=[self.monitor]),patch('plasmapaper.gui.plasma.snapshot',return_value={'activity':'test','entries':[]}),patch('plasmapaper.gui.plasma.current_profile',return_value=entries),patch('plasmapaper.gui.sync_desktop'),patch('plasmapaper.engine_preview.preview_spec',side_effect=lambda spec,size,generate=True:spec),patch.dict(os.environ,{'PLASMAPAPER_PREVIEW_CACHE':str(self.root/'cache')}):
             window=Window(store);window.show();QTest.qWait(150)
             try:
                 controls=window.engine_controls
@@ -147,8 +147,8 @@ class EngineTests(unittest.TestCase):
                 self.assertFalse(window.dirty)
                 scroll=window.findChild(QScrollArea)
                 self.assertEqual(window.inspector_content.width(),scroll.viewport().width())
-                self.assertFalse(window.zoom_row.isVisible())
-                self.assertFalse(window.offsets_row.isVisible())
+                self.assertTrue(window.zoom_row.isVisible())
+                self.assertTrue(window.offsets_row.isVisible())
                 with patch('plasmapaper.gui.plasma.apply_wallpapers',return_value=([],[])) as apply:
                     window.apply_current()
                     for _ in range(200):

@@ -45,6 +45,7 @@ def install():
         plugin='com.github.captsilver.wallpaperEngineKde'
         shutil.copytree(root/'share/plasma/wallpapers'/plugin,data/'plasma/wallpapers'/plugin,dirs_exist_ok=True)
         shutil.copytree(root/'share/wek',runtime/'licenses',dirs_exist_ok=True)
+    patch_framing(data/'plasma/wallpapers'/plugin)
     qml=str(runtime/'qml')
     previous=os.environ.get('QML_IMPORT_PATH','')
     paths=':'.join(dict.fromkeys([qml]+[p for p in previous.split(':') if p]))
@@ -55,3 +56,45 @@ def install():
     subprocess.run(['systemctl','--user','daemon-reload'],check=True,capture_output=True)
     subprocess.run(['systemctl','--user','restart','plasma-plasmashell.service'],check=True,capture_output=True)
     return 'Playback ready'
+
+
+def patch_framing(root):
+    root=Path(root)
+    main=root/'contents/ui/main.qml';config=root/'contents/config/main.xml'
+    source=main.read_text();schema=config.read_text()
+    if 'property real plasmapaperZoom:' in source:return False
+    anchor='        id: backendLoader\n        anchors.fill: parent'
+    if source.count(anchor)!=1:raise RuntimeError('This playback plugin version does not support custom framing.')
+    framing='''
+        property real plasmapaperZoom: wallpaper.configuration.PlasmaPaperZoom
+        property real plasmapaperX: wallpaper.configuration.PlasmaPaperOffsetX / Screen.devicePixelRatio
+        property real plasmapaperY: wallpaper.configuration.PlasmaPaperOffsetY / Screen.devicePixelRatio
+        transform: Matrix4x4 {
+            matrix: Qt.matrix4x4(backendLoader.plasmapaperZoom, 0, 0,
+                                backendLoader.plasmapaperX + (1-backendLoader.plasmapaperZoom)*backendLoader.width/2,
+                                0, backendLoader.plasmapaperZoom, 0,
+                                backendLoader.plasmapaperY + (1-backendLoader.plasmapaperZoom)*backendLoader.height/2,
+                                0, 0, 1, 0, 0, 0, 0, 1)
+        }'''
+    source=source.replace(anchor,anchor+framing).replace('    id: background\n','    id: background\n    clip: true\n',1)
+    fields='''    <entry name="PlasmaPaperZoom" type="Double"><default>1.0</default></entry>
+    <entry name="PlasmaPaperOffsetX" type="Double"><default>0</default></entry>
+    <entry name="PlasmaPaperOffsetY" type="Double"><default>0</default></entry>
+'''
+    if 'name="PlasmaPaperZoom"' not in schema:schema=schema.replace('  </group>',fields+'  </group>',1)
+    main.write_text(source);config.write_text(schema)
+    return True
+
+
+def ensure_framing():
+    from PyQt6.QtCore import QStandardPaths
+    from .engine import PLUGIN
+    located=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,'plasma/wallpapers/'+PLUGIN+'/metadata.json')
+    if not located:raise RuntimeError('Enable Wallpaper Engine playback first.')
+    source=Path(located).parent
+    data=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))
+    target=data/'plasma/wallpapers'/PLUGIN
+    if source.resolve()!=target.resolve():shutil.copytree(source,target,dirs_exist_ok=True)
+    if patch_framing(target):
+        subprocess.run(['systemctl','--user','restart','plasma-plasmashell.service'],check=True,capture_output=True)
+    return 'Framing ready'

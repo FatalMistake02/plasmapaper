@@ -59,10 +59,20 @@ def snapshot(live):
     return evaluate('''
 var connectors = %s;
 if (typeof screenForConnector !== "function") throw new Error("This Plasma version lacks screenForConnector");
-function readFields(d,keys) { var result={}; for(var k of keys) result[k]=d.readConfig(k, ["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : ""); return result; }
+function readFields(d,keys) {
+    var result={};
+    for(var k of keys) {
+        var fallback=["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : "";
+        var value=d.readConfig(k,fallback);
+        if(k === "PlasmaPaperZoom") value=parseFloat(d.readConfig(k,"1"));
+        if(k === "PlasmaPaperOffsetX" || k === "PlasmaPaperOffsetY") value=parseFloat(d.readConfig(k,"0"));
+        result[k]=value;
+    }
+    return result;
+}
 var ds = desktopsForActivity(currentActivity());
 var out = {activity:currentActivity(), entries:[]};
-var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged"];
+var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged", "PlasmaPaperZoom", "PlasmaPaperOffsetX", "PlasmaPaperOffsetY"];
 for (var c of connectors) {
     var screen = screenForConnector(c);
     if (screen < 0) continue;
@@ -115,7 +125,17 @@ def write_native(activity, entries):
     payload = json.dumps({"activity": activity, "entries": entries, "fields":list(engine.FIELDS)})
     return evaluate('''
 var plan = %s;
-function readFields(d,keys) { var result={}; for(var k of keys) result[k]=d.readConfig(k, ["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : ""); return result; }
+function readFields(d,keys) {
+    var result={};
+    for(var k of keys) {
+        var fallback=["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : "";
+        var value=d.readConfig(k,fallback);
+        if(k === "PlasmaPaperZoom") value=parseFloat(d.readConfig(k,"1"));
+        if(k === "PlasmaPaperOffsetX" || k === "PlasmaPaperOffsetY") value=parseFloat(d.readConfig(k,"0"));
+        result[k]=value;
+    }
+    return result;
+}
 if (currentActivity() !== plan.activity) throw new Error("Activity changed; apply again");
 var ds = desktopsForActivity(plan.activity), targets = [], ids = {};
 for (var e of plan.entries) {
@@ -175,6 +195,8 @@ def apply_wallpapers(store, profile, live):
     for e,m in matches:
         if e['spec'].get('engine'):
             if not engine.installed():raise RuntimeError('Wallpaper Engine playback support is not installed.')
+            if (e['spec']['zoom']!=1 or e['spec']['x'] or e['spec']['y']) and not engine.framing_installed():
+                raise RuntimeError('Enable custom framing from Change wallpaper first.')
             entries.append(engine.native_entry(e['spec'],m))
         else:
             entries.append({"connector":m["connector"],"plugin":"org.kde.image","image":render(store,e['spec'],m),

@@ -10,7 +10,7 @@ from PyQt6.QtCore import QStandardPaths
 
 PLUGIN = 'com.github.captsilver.wallpaperEngineKde'
 FIELDS = ('SteamLibraryPath','WallpaperWorkShopId','WallpaperSource','DisplayMode','BackgroundColor',
-          'MuteAudio','Volume','Speed','Fps','PauseMode','UserPaused','MouseInput','PerOptChanged')
+          'MuteAudio','Volume','Speed','Fps','PauseMode','UserPaused','MouseInput','PerOptChanged','PlasmaPaperZoom','PlasmaPaperOffsetX','PlasmaPaperOffsetY')
 
 
 def libraries(home=None):
@@ -70,6 +70,12 @@ def installed():
                                       'plasma/wallpapers/'+PLUGIN+'/metadata.json'))
 
 
+def framing_installed():
+    path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
+                              'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
+    return bool(path and 'property real plasmapaperZoom:' in Path(path).read_text())
+
+
 def config_root():
     return Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'wekde/wallpaper'
 
@@ -86,15 +92,18 @@ def native_entry(spec,monitor):
         raise ValueError('Install Wallpaper Engine in Steam before applying this wallpaper.')
     props=validated_properties(item,e.get('properties',{}))
     mode={'fit':0,'fill':1,'stretch':2}.get(spec['mode'],1)
-    if spec['mode'] not in ('fit','fill','stretch') or spec['zoom']!=1 or spec['x'] or spec['y']:
-        raise ValueError('Animated wallpapers support Fill, Fit, and Stretch. Reset framing first.')
+    if spec['mode'] not in ('fit','fill','stretch','crop'):
+        raise ValueError('Choose Fill, Fit, Stretch, or Crop for animated wallpapers.')
+    if not all(math.isfinite(float(spec[k])) for k in ('zoom','x','y')) or not .1<=float(spec['zoom'])<=5:
+        raise ValueError('Invalid wallpaper framing.')
     cfg={'SteamLibraryPath':QUrl.fromLocalFile(item['library']).toString(),
          'WallpaperWorkShopId':config_id(spec,monitor),
          'WallpaperSource':QUrl.fromLocalFile(item['file']).toString()+'+'+item['type'],
          'DisplayMode':mode,'BackgroundColor':spec['color'],'MuteAudio':bool(e.get('mute',True)),
          'Volume':max(0,min(100,int(e.get('volume',100)))), 'Speed':max(.1,min(4.,float(e.get('speed',1)))),
          'Fps':max(1,min(144,int(e.get('fps',30)))), 'PauseMode':int(e.get('pause',5)),
-         'MouseInput':bool(e.get('mouse',True)),'UserPaused':False}
+         'MouseInput':bool(e.get('mouse',True)),'UserPaused':False,
+         'PlasmaPaperZoom':float(spec['zoom']),'PlasmaPaperOffsetX':float(spec['x']),'PlasmaPaperOffsetY':float(spec['y'])}
     options={'user_props':props,'display_mode':mode,'background_color':spec['color'],
              'mute_audio':cfg['MuteAudio'],'volume':cfg['Volume'],'speed':cfg['Speed'],'fps':cfg['Fps']}
     return {'connector':monitor['connector'],'plugin':PLUGIN,'config':cfg,'options':options,
@@ -138,6 +147,9 @@ def from_native(config):
         if config.get(native) is not None:e[key]=config[native]
     result['mode']={0:'fit',1:'fill',2:'stretch'}.get(config.get('DisplayMode'), 'fill')
     result['color']=config.get('BackgroundColor') or '#10141c'
+    for key,native,default in (('zoom','PlasmaPaperZoom',1),('x','PlasmaPaperOffsetX',0),('y','PlasmaPaperOffsetY',0)):
+        value=float(config.get(native) or default)
+        result[key]=value if key=='zoom' else round(value)
     return result
 
 
