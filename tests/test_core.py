@@ -97,6 +97,34 @@ class CoreTests(unittest.TestCase):
         spec['color']='#123456'
         self.assertEqual(compose(spec,(20,20)).getpixel((10,10)),(18,52,86))
 
+    def test_flips_match_preview_and_keep_offset_direction(self):
+        image=Image.new('RGB',(40,40),'red')
+        from PIL import ImageDraw
+        draw=ImageDraw.Draw(image)
+        draw.rectangle((20,0,39,19),fill='blue')
+        draw.rectangle((0,20,19,39),fill='green')
+        draw.rectangle((20,20,39,39),fill='yellow')
+        image.save(self.image)
+        for flip_x,flip_y,color in ((False,False,(255,0,0)),(True,False,(0,0,255)),
+                                    (False,True,(0,128,0)),(True,True,(255,255,0))):
+            with self.subTest(horizontal=flip_x,vertical=flip_y):
+                spec=default_spec(self.image)
+                spec.update(mode='stretch',flip_x=flip_x,flip_y=flip_y,x=20,y=10,color='#000000')
+                full=compose(spec,(80,80));preview=compose(spec,(80,80),(40,40))
+                self.assertEqual(full.getpixel((30,20)),color)
+                self.assertEqual(preview.getpixel((15,10)),color)
+                self.assertEqual(full.getpixel((10,20)),(0,0,0))
+                self.assertEqual(full.getpixel((30,5)),(0,0,0))
+
+    def test_legacy_flip_defaults_do_not_rewrite_profiles(self):
+        store=Store(self.root/'data')
+        spec=default_spec(self.image);spec.pop('flip_x');spec.pop('flip_y')
+        state=store.load();state['profiles']=[{'entries':[{'spec':spec}]}]
+        store.save(state);before=store.path.read_bytes()
+        loaded=store.load()['profiles'][0]['entries'][0]['spec']
+        self.assertFalse(loaded['flip_x']);self.assertFalse(loaded['flip_y'])
+        self.assertEqual(before,store.path.read_bytes())
+
     def test_managed_import_survives_deleted_original_and_cache_changes_size(self):
         store=Store(self.root/'data')
         managed=store.import_image(self.image)

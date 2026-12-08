@@ -350,6 +350,36 @@ class GuiTests(unittest.TestCase):
         self.window.offset_x.setValue(30)
         self.assertFalse(self.window.redo_stack)
 
+    def test_flip_controls_are_per_display_and_restore_with_history(self):
+        self.window.profiles.setCurrentRow(0)
+        self.window.flip_x.click()
+        self.assertTrue(self.window.specs[0]['flip_x'])
+        self.assertTrue(self.window.dirty)
+        self.window.select_monitor(1)
+        self.assertFalse(self.window.flip_x.isChecked())
+        self.window.flip_y.click()
+        self.assertTrue(self.window.specs[1]['flip_y'])
+        self.window.undo()
+        self.assertFalse(self.window.flip_y.isChecked())
+        self.window.undo()
+        self.assertFalse(self.window.dirty)
+        self.window.redo();self.window.redo()
+        self.window.reset_position()
+        self.assertFalse(self.window.flip_y.isChecked())
+        self.assertTrue(self.window.specs[0]['flip_x'])
+        self.window.undo()
+        self.assertTrue(self.window.flip_y.isChecked())
+        self.window.save_only();self.wait(lambda:not self.window.busy)
+        saved=self.store.load()['profiles'][0]['entries']
+        self.assertTrue(saved[0]['spec']['flip_x']);self.assertTrue(saved[1]['spec']['flip_y'])
+
+    def test_flip_controls_fit_compact_window(self):
+        self.window.resize(1000,660);self.app.processEvents()
+        for button in (self.window.flip_x,self.window.flip_y):
+            self.assertGreaterEqual(button.width(),button.minimumSizeHint().width())
+            self.assertGreater(button.width(),button.height())
+            self.assertFalse(button.toolTip())
+
     def test_clean_profile_apply_skips_image_import_and_saving_clears_history(self):
         self.window.profiles.setCurrentRow(0)
         with patch('plasmapaper.gui.plasma.apply_wallpapers',return_value=([],[])), patch.object(self.store,'import_image',wraps=self.store.import_image) as imported:

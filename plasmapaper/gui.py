@@ -456,6 +456,17 @@ class Window(QMainWindow):
         self.mode.setAccessibleName('Wallpaper scaling')
         mode_row.addWidget(self.mode,1)
         controls.addLayout(mode_row)
+        controls.addWidget(self.label("Flip","muted"))
+        flip_row=QHBoxLayout()
+        flip_row.setSpacing(8)
+        self.flip_x=self.tool_button("Horizontal","flip_horizontal",self.changed)
+        self.flip_y=self.tool_button("Vertical","flip_vertical",self.changed)
+        for button,label in ((self.flip_x,"Flip horizontally"),(self.flip_y,"Flip vertically")):
+            button.setCheckable(True)
+            button.setProperty("variant","toggle")
+            button.setAccessibleName(label)
+            flip_row.addWidget(button,1)
+        controls.addLayout(flip_row)
         self.zoom_row=QWidget()
         zoom_row = QHBoxLayout(self.zoom_row)
         zoom_row.setContentsMargins(0,0,0,0)
@@ -866,6 +877,8 @@ class Window(QMainWindow):
         self.zoom.setValue(spec["zoom"]*100)
         self.offset_x.setValue(spec["x"])
         self.offset_y.setValue(spec["y"])
+        self.flip_x.setChecked(spec.get("flip_x",False))
+        self.flip_y.setChecked(spec.get("flip_y",False))
         self.color = spec["color"]
         self.filename.setText((spec.get("label") or Path(spec["image"]).name) if spec["image"] else "Choose an image for this display")
         self.color_button.setText(self.color.upper())
@@ -886,7 +899,7 @@ class Window(QMainWindow):
         if self.loading or not self.specs:
             return
         spec = self.specs[self.display_map.index]
-        spec.update(mode=self.mode.currentData(), zoom=self.zoom.value()/100, x=self.offset_x.value(), y=self.offset_y.value(), color=self.color)
+        spec.update(mode=self.mode.currentData(), zoom=self.zoom.value()/100, x=self.offset_x.value(), y=self.offset_y.value(), color=self.color, flip_x=self.flip_x.isChecked(), flip_y=self.flip_y.isChecked())
         if self.specs == self.edit_snapshot:
             return
         now = time.monotonic()
@@ -1081,6 +1094,8 @@ class Window(QMainWindow):
         self.zoom.setValue(100)
         self.offset_x.setValue(0)
         self.offset_y.setValue(0)
+        self.flip_x.setChecked(False)
+        self.flip_y.setChecked(False)
         self.loading = False
         self.changed()
 

@@ -62,7 +62,7 @@ if (typeof screenForConnector !== "function") throw new Error("This Plasma versi
 function readFields(d,keys) {
     var result={};
     for(var k of keys) {
-        var fallback=["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : "";
+        var fallback=["MuteAudio","UserPaused","MouseInput","PlasmaPaperFlipX","PlasmaPaperFlipY"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : "";
         var value=d.readConfig(k,fallback);
         if(k === "PlasmaPaperZoom") value=parseFloat(d.readConfig(k,"1"));
         if(k === "PlasmaPaperOffsetX" || k === "PlasmaPaperOffsetY") value=parseFloat(d.readConfig(k,"0"));
@@ -72,7 +72,7 @@ function readFields(d,keys) {
 }
 var ds = desktopsForActivity(currentActivity());
 var out = {activity:currentActivity(), entries:[]};
-var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged", "PlasmaPaperZoom", "PlasmaPaperOffsetX", "PlasmaPaperOffsetY", "PlasmaPaperPreview"];
+var fields = ["SteamLibraryPath", "WallpaperWorkShopId", "WallpaperSource", "DisplayMode", "BackgroundColor", "MuteAudio", "Volume", "Speed", "Fps", "PauseMode", "UserPaused", "MouseInput", "PerOptChanged", "PlasmaPaperZoom", "PlasmaPaperOffsetX", "PlasmaPaperOffsetY", "PlasmaPaperFlipX", "PlasmaPaperFlipY", "PlasmaPaperPreview"];
 for (var c of connectors) {
     var screen = screenForConnector(c);
     if (screen < 0) continue;
@@ -128,7 +128,7 @@ var plan = %s;
 function readFields(d,keys) {
     var result={};
     for(var k of keys) {
-        var fallback=["MuteAudio","UserPaused","MouseInput"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : "";
+        var fallback=["MuteAudio","UserPaused","MouseInput","PlasmaPaperFlipX","PlasmaPaperFlipY"].indexOf(k)>=0 ? false : ["DisplayMode","Volume","Speed","Fps","PauseMode","PerOptChanged"].indexOf(k)>=0 ? 0.25 : "";
         var value=d.readConfig(k,fallback);
         if(k === "PlasmaPaperZoom") value=parseFloat(d.readConfig(k,"1"));
         if(k === "PlasmaPaperOffsetX" || k === "PlasmaPaperOffsetY") value=parseFloat(d.readConfig(k,"0"));
@@ -195,7 +195,7 @@ def apply_wallpapers(store, profile, live):
     for e,m in matches:
         if e['spec'].get('engine'):
             if not engine.installed():raise RuntimeError('Wallpaper Engine playback support is not installed.')
-            if (e['spec']['zoom']!=1 or e['spec']['x'] or e['spec']['y']) and not engine.framing_installed():
+            if (e['spec']['zoom']!=1 or e['spec']['x'] or e['spec']['y'] or e['spec'].get('flip_x') or e['spec'].get('flip_y')) and not engine.framing_installed():
                 raise RuntimeError('Enable custom framing from Change wallpaper first.')
             entry=engine.native_entry(e['spec'],m)
             if engine.playback_updated():

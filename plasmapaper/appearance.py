@@ -102,6 +102,9 @@ QPushButton[variant="primary"]:disabled {background: %(raised)s; color: %(dim)s;
 QPushButton[iconOnly="true"] {padding: 0; min-height: 0; min-width: 0;}
 QPushButton[variant="view"] {background: transparent; color: %(dim)s; padding: 6px 16px; min-height: 0;}
 QPushButton[variant="view"]:checked {background: %(selected)s; color: %(text)s;}
+QPushButton[variant="toggle"] {background: %(field)s; color: %(muted)s;}
+QPushButton[variant="toggle"]:hover {background: %(raised)s;}
+QPushButton[variant="toggle"]:checked {background: %(selected)s; color: %(text)s;}
 QPushButton[variant="displayTab"] {background: %(surface)s; text-align: left; font-size: 11px; padding: 10px 12px;}
 QPushButton[variant="displayTab"]:checked {background: %(selected)s;}
 QPushButton#windowClose:hover {background: #b93843;}
@@ -137,7 +140,7 @@ QSplitter::handle {background: %(line)s; width: 1px;}
 
 
 LUCIDE_NAMES = {'plus':'plus', 'more':'ellipsis', 'monitor':'monitor', 'image':'image',
-                'undo':'undo-2', 'redo':'redo-2', 'refresh':'refresh-cw', 'check':'check',
+                'flip_horizontal':'flip-horizontal', 'flip_vertical':'flip-vertical', 'undo':'undo-2', 'redo':'redo-2', 'refresh':'refresh-cw', 'check':'check',
                 'minimize':'minus', 'maximize':'square', 'restore':'copy', 'close':'x', 'sun':'sun', 'moon':'moon'}
 
 

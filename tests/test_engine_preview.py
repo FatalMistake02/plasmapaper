@@ -80,6 +80,11 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(config.read_text().count('name="PlasmaPaperZoom"'),1)
         self.assertIn('/ Screen.devicePixelRatio',main.read_text())
         self.assertIn('Qt.matrix4x4',main.read_text())
+        self.assertIn('wallpaper.configuration.PlasmaPaperFlipX ? -1 : 1',main.read_text())
+        self.assertIn('(1-backendLoader.plasmapaperScaleX)*backendLoader.width/2',main.read_text())
+        self.assertIn('(1-backendLoader.plasmapaperScaleY)*backendLoader.height/2',main.read_text())
+        self.assertEqual(config.read_text().count('name="PlasmaPaperFlipX"'),1)
+        self.assertEqual(config.read_text().count('name="PlasmaPaperFlipY"'),1)
         self.assertIn('clip: true',main.read_text())
         from PyQt6.QtQml import QJSEngine
         from PyQt6.QtWidgets import QApplication
@@ -93,8 +98,12 @@ class PreviewTests(unittest.TestCase):
 
     def test_native_framing_values_roundtrip(self):
         (self.root/'steamapps/common/wallpaper_engine/assets').mkdir(parents=True)
-        self.spec.update(mode='crop',zoom=1.5,x=120,y=-35)
+        self.spec.update(mode='crop',zoom=1.5,x=120,y=-35,flip_x=True,flip_y=True)
         entry=engine.native_entry(self.spec,{'connector':'DP-1','pixels':[3440,1440]})
         self.assertEqual(entry['config']['PlasmaPaperZoom'],1.5)
         restored=engine.from_native(entry['config'])
         self.assertEqual([restored[k] for k in ('zoom','x','y')],[1.5,120,-35])
+        self.assertTrue(restored['flip_x']);self.assertTrue(restored['flip_y'])
+        entry['config'].pop('PlasmaPaperFlipX');entry['config'].pop('PlasmaPaperFlipY')
+        restored=engine.from_native(entry['config'])
+        self.assertFalse(restored['flip_x']);self.assertFalse(restored['flip_y'])

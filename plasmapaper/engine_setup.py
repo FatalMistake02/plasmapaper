@@ -85,7 +85,7 @@ def patch_framing(root):
         height: (isAspect || isCrop) && nativeAspectRatio > 0 ? sceneScale : parent.height
         fillMode: SceneViewer.STRETCH'''+scene_source[end:]
             scene.write_text(scene_source);changed=True
-    if 'property real plasmapaperZoom:' in source:return changed
+    if 'property real plasmapaperZoom:' in source:return patch_flips(root) or changed
     anchor='        id: backendLoader\n        anchors.fill: parent'
     if source.count(anchor)!=1:raise RuntimeError('This playback plugin version does not support custom framing.')
     framing='''
@@ -106,7 +106,32 @@ def patch_framing(root):
 '''
     if 'name="PlasmaPaperZoom"' not in schema:schema=schema.replace('  </group>',fields+'  </group>',1)
     main.write_text(source);config.write_text(schema)
+    patch_flips(root)
     return True
+
+
+def patch_flips(root):
+    root=Path(root)
+    main=root/'contents/ui/main.qml';config=root/'contents/config/main.xml'
+    source=main.read_text();schema=config.read_text()
+    changed=False
+    if 'property real plasmapaperScaleX:' not in source:
+        anchor='        transform: Matrix4x4 {'
+        if source.count(anchor)!=1:raise RuntimeError('This playback plugin version does not support flipping.')
+        source=source.replace(anchor,'''        property real plasmapaperScaleX: plasmapaperZoom * (wallpaper.configuration.PlasmaPaperFlipX ? -1 : 1)
+        property real plasmapaperScaleY: plasmapaperZoom * (wallpaper.configuration.PlasmaPaperFlipY ? -1 : 1)
+'''+anchor,1)
+        source=source.replace('Qt.matrix4x4(backendLoader.plasmapaperZoom,','Qt.matrix4x4(backendLoader.plasmapaperScaleX,')
+        source=source.replace('(1-backendLoader.plasmapaperZoom)*backendLoader.width','(1-backendLoader.plasmapaperScaleX)*backendLoader.width')
+        source=source.replace('0, backendLoader.plasmapaperZoom, 0,','0, backendLoader.plasmapaperScaleY, 0,')
+        source=source.replace('(1-backendLoader.plasmapaperZoom)*backendLoader.height','(1-backendLoader.plasmapaperScaleY)*backendLoader.height')
+        changed=True
+    for name in ('PlasmaPaperFlipX','PlasmaPaperFlipY'):
+        if 'name="'+name+'"' not in schema:
+            schema=schema.replace('  </group>','    <entry name="'+name+'" type="Bool"><default>false</default></entry>\n  </group>',1)
+            changed=True
+    if changed:main.write_text(source);config.write_text(schema)
+    return changed
 
 
 def ensure_framing():

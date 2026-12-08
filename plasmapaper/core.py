@@ -40,6 +40,9 @@ class Store:
         data = json.loads(self.path.read_text())
         if data.get("version") != 1 or not isinstance(data.get("profiles"), list):
             raise ValueError("Unsupported or damaged profiles file. Your file has been preserved.")
+        for profile in data["profiles"]:
+            for entry in profile.get("entries",[]):
+                for key in ("flip_x","flip_y"):entry["spec"].setdefault(key,False)
         return data
 
     @contextmanager
@@ -95,7 +98,7 @@ def monitor_match(saved, live):
 
 
 def default_spec(path=""):
-    return {"image": str(path), "label": Path(path).name if path else "", "mode": "fill", "zoom": 1.0, "x": 0, "y": 0, "color": "#10141c"}
+    return {"image": str(path), "label": Path(path).name if path else "", "mode": "fill", "zoom": 1.0, "x": 0, "y": 0, "color": "#10141c", "flip_x": False, "flip_y": False}
 
 
 @lru_cache(maxsize=4)
@@ -158,6 +161,8 @@ def compose(spec, size, preview=None):
         with Image.open(spec["image"]) as raw:
             source = ImageOps.exif_transpose(raw).convert("RGBA")
         iw, ih = source.size
+    if spec.get("flip_x",False):source=ImageOps.mirror(source)
+    if spec.get("flip_y",False):source=ImageOps.flip(source)
     if mode == "stretch":
         sx, sy = w / iw, h / ih
     else:

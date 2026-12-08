@@ -10,7 +10,7 @@ from PyQt6.QtCore import QStandardPaths
 
 PLUGIN = 'com.github.captsilver.wallpaperEngineKde'
 FIELDS = ('SteamLibraryPath','WallpaperWorkShopId','WallpaperSource','DisplayMode','BackgroundColor',
-          'MuteAudio','Volume','Speed','Fps','PauseMode','UserPaused','MouseInput','PerOptChanged','PlasmaPaperZoom','PlasmaPaperOffsetX','PlasmaPaperOffsetY','PlasmaPaperPreview')
+          'MuteAudio','Volume','Speed','Fps','PauseMode','UserPaused','MouseInput','PerOptChanged','PlasmaPaperZoom','PlasmaPaperOffsetX','PlasmaPaperOffsetY','PlasmaPaperFlipX','PlasmaPaperFlipY','PlasmaPaperPreview')
 
 
 def libraries(home=None):
@@ -73,7 +73,7 @@ def installed():
 def framing_installed():
     path=QStandardPaths.locate(QStandardPaths.StandardLocation.GenericDataLocation,
                               'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
-    if not path or 'property real plasmapaperZoom:' not in Path(path).read_text():return False
+    if not path or 'property real plasmapaperScaleX:' not in Path(path).read_text():return False
     scene=Path(path).parent/'backend/Scene.qml'
     return scene.is_file() and 'readonly property bool plasmapaperFullScene:' in scene.read_text()
 
@@ -85,6 +85,7 @@ def playback_updated():
                               'plasma/wallpapers/'+PLUGIN+'/contents/ui/main.qml')
     if not path:return False
     text=Path(path).read_text()
+    if 'property real plasmapaperScaleX:' not in text:return False
     if 'readonly property int plasmapaperPlaybackRevision: 5' not in text:return False
     from .native_playback import available
     if available():
@@ -120,7 +121,8 @@ def native_entry(spec,monitor):
          'Volume':max(0,min(100,int(e.get('volume',100)))), 'Speed':max(.1,min(4.,float(e.get('speed',1)))),
          'Fps':max(1,min(144,int(e.get('fps',30)))), 'PauseMode':int(e.get('pause',5)),
          'MouseInput':bool(e.get('mouse',True)),'UserPaused':False,
-         'PlasmaPaperZoom':float(spec['zoom']),'PlasmaPaperOffsetX':float(spec['x']),'PlasmaPaperOffsetY':float(spec['y'])}
+         'PlasmaPaperZoom':float(spec['zoom']),'PlasmaPaperOffsetX':float(spec['x']),'PlasmaPaperOffsetY':float(spec['y']),'PlasmaPaperFlipX':bool(spec.get('flip_x',False)),
+         'PlasmaPaperFlipY':bool(spec.get('flip_y',False))}
     options={'user_props':props,'display_mode':mode,'background_color':spec['color'],
              'mute_audio':cfg['MuteAudio'],'volume':cfg['Volume'],'speed':cfg['Speed'],'fps':cfg['Fps']}
     return {'connector':monitor['connector'],'plugin':PLUGIN,'config':cfg,'options':options,
@@ -167,6 +169,8 @@ def from_native(config):
     for key,native,default in (('zoom','PlasmaPaperZoom',1),('x','PlasmaPaperOffsetX',0),('y','PlasmaPaperOffsetY',0)):
         value=float(config.get(native) or default)
         result[key]=value if key=='zoom' else round(value)
+    for key,native in (('flip_x','PlasmaPaperFlipX'),('flip_y','PlasmaPaperFlipY')):
+        result[key]=config.get(native,False) is True
     return result
 
 
