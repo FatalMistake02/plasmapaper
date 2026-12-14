@@ -1,7 +1,11 @@
 import hashlib
 import json
+import logging
+import os
+import signal
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtCore import QLibraryInfo
@@ -15,14 +19,18 @@ def find_qdbus():
     return next((found for candidate in candidates if (found:=shutil.which(candidate))),None)
 
 
-def evaluate(script):
+class PlasmaTimeoutError(RuntimeError):
+    pass
+
+
+def evaluate(script, timeout=15):
     binary = find_qdbus()
     if not binary:
         raise RuntimeError("Qt D-Bus tools are missing. Install them using your distribution's package manager.")
     try:
-        proc = subprocess.run([binary, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script], capture_output=True, text=True, timeout=15)
+        proc = subprocess.run([binary, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("Plasma did not respond within 15 seconds.") from exc
+        raise PlasmaTimeoutError(f"Plasma did not respond within {timeout} seconds.") from exc
     if proc.returncode:
         raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "Cannot reach Plasma. Run inside your KDE session.")
     try:
@@ -184,7 +192,51 @@ print(JSON.stringify(targets.map(t => ({connector:t.e.connector,id:t.d.id,image:
 ''' % payload)
 
 
+def recover_playback():
+    probe='print(JSON.stringify(true));'
+    try:
+        if evaluate(probe,timeout=2):return
+    except RuntimeError:
+        pass
+    unit='plasma-plasmashell.service'
+    def command(*args):
+        return subprocess.run(['systemctl','--user',*args],check=True,capture_output=True,text=True,timeout=5)
+    def pid():
+        return int(command('show',unit,'--property=MainPID','--value').stdout.strip())
+    old_pid=pid()
+    if not old_pid:raise RuntimeError('The desktop wallpaper service is unavailable. Try again after Plasma starts.')
+    logging.warning('Wallpaper service stopped responding; restarting Plasma before retrying apply.')
+    command('restart','--no-block',unit)
+    deadline=time.monotonic()+5
+    while time.monotonic()<deadline:
+        current=pid()
+        if current!=old_pid:break
+        time.sleep(.25)
+    if pid()==old_pid:
+        try:os.kill(old_pid,signal.SIGKILL)
+        except ProcessLookupError:pass
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        current=pid()
+        if current and current!=old_pid:
+            try:
+                if evaluate(probe,timeout=1):return
+            except RuntimeError:
+                pass
+        time.sleep(.25)
+    raise RuntimeError('The desktop wallpaper service could not recover. Your saved profiles are preserved.')
+
+
 def apply_wallpapers(store, profile, live):
+    try:
+        return _apply_wallpapers(store,profile,live)
+    except PlasmaTimeoutError:
+        if not engine.installed():raise
+        recover_playback()
+        return _apply_wallpapers(store,profile,live)
+
+
+def _apply_wallpapers(store, profile, live):
     matches, missing = monitor_match(profile["entries"], live)
     if not matches:
         raise RuntimeError("No unambiguous matching monitors. Refresh displays or create a profile for this setup.")
